@@ -34,7 +34,7 @@ import { ROOT } from "./transfers.ts";
 import { atTime, CONTACT, count, DRAFT, DRAFT_NAME, fromWhom, invitation,
     inWords, isCurrent, levels, LICENCE, many, METHOD, noData, offerOf,
     offerWords, pairName, pairPath, POST_QUANTUM, PRIVATE_USE, proofPath, PROOFS, readTlds,
-    rough, RULES, said, SEEN, share, ruling, seenWords, SOURCE, SOURCES, speakOf, STATED, tally, TERMS,
+    rough, said, share, ruling, seenWords, SOURCE, speakOf, tally, TERMS,
     whereSaid, whereSeen, why, zoneName, zonePath, zoneState, type Passage } from "./words.ts";
 
 export function esc(s: string): string {
@@ -113,14 +113,6 @@ reserved. Written mostly by AI coding agents, with a human herding them.</p>
 function fold([title, text]: Passage): string {
 	return `<details><summary>${esc(title)}</summary><p>${
 	    linked(text)}</p></details>`;
-}
-
-// Several passages in one fold, each under a heading of its own.
-function foldAll(title: string, passages: Passage[]): string {
-	return `<details><summary>${esc(title)}</summary>
-${passages.map(([t, text]) => `<h3>${esc(t)}</h3><p>${linked(text)}</p>`)
-	    .join("\n")}
-</details>`;
 }
 
 // A passage with the draft's name as a link.
@@ -517,9 +509,6 @@ ${grid(data, cell)}
 to sort them by it, and again to turn them round. The list of every TLD is also <a
 href="/ds/tlds.txt">in one piece, as text</a>.</p>
 ${dots(data, view)}
-</section>
-<section class="folds">
-${foldAll("More Information", [SEEN, STATED, RULES, SOURCES, TERMS])}
 </section>` });
 }
 
