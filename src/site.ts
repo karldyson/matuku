@@ -25,10 +25,10 @@
  * the same address with .txt, and most have .json.
  */
 
-import { GULL } from "./art.data.ts";
 import { load, proofsOf, proofsOfPair, type Pair, type Value } from "./data.ts";
 import { decodeMessage } from "./dns/wire.ts";
 import { typeName } from "./dns/constants.ts";
+import { ICONS } from "./icons.ts";
 import * as html from "./html.ts";
 import { proofObject } from "./store.ts";
 import { STYLE, styleHash } from "./style.ts";
@@ -55,7 +55,7 @@ export interface Stored {
 }
 
 const policy = (style: string): string => "default-src 'none'; " +
-    `img-src 'self'; style-src ${style}; base-uri 'none'; ` +
+    `img-src 'self'; manifest-src 'self'; style-src ${style}; base-uri 'none'; ` +
     "form-action 'self'; frame-ancestors 'none'";
 const HEADERS = {
 	"Content-Security-Policy": policy("'none'"),
@@ -122,9 +122,11 @@ const go = (to: string, status = 301): Response => new Response(null,
 
 async function get(url: URL, site: Site, now: number): Promise<Response> {
 	const day = { "Cache-Control": "public, max-age=86400" };
-	if (url.pathname === "/gull.svg")
-		return new Response(GULL, { headers: { ...HEADERS, ...day,
-		    "Content-Type": "image/svg+xml" } });
+	if (Object.hasOwn(ICONS, url.pathname)) {
+		const { type, body } = ICONS[url.pathname]!;
+		return new Response(body, { headers: { ...HEADERS, ...day,
+		    "Content-Type": type } });
+	}
 	// For pages from before 25 December 2026, which browsers may have open.
 	if (url.pathname === "/style.css")
 		return new Response(STYLE, { headers: { ...HEADERS,

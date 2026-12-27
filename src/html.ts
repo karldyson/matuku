@@ -30,6 +30,7 @@ import type { Which } from "./iana.ts";
 import type { Stored } from "./site.ts";
 import { stands, type Stand, type Statement } from "./statements.ts";
 import { STYLE } from "./style.ts";
+import { ICON_LINKS } from "./icons.ts";
 import { ROOT } from "./transfers.ts";
 import { atTime, CONTACT, count, DRAFT, DRAFT_NAME, fromWhom, invitation,
     inWords, isCurrent, levels, LICENCE, many, METHOD, noData, offerOf,
@@ -85,7 +86,7 @@ in which top-level domains?</p></div>` :
 ${p.fresh === undefined ? "" : `<meta http-equiv="refresh" content="${
 	    p.fresh}">
 `}<title>${esc(p.title)}</title>
-<link rel="icon" type="image/svg+xml" href="/gull.svg">
+${ICON_LINKS}
 <style>${STYLE}</style>
 <link rel="alternate" type="text/plain" href="${p.path}.txt">
 </head>

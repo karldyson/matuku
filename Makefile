@@ -42,7 +42,20 @@ regress: test
 typecheck:
 	npx tsc --noEmit
 
-# The site's drawing, from art/ into the Worker.
+# The icons, from art/matuku.svg: the gull's head for a browser's tab, and
+# all of it, on the green of the site's reeds, for a phone's home screen.
+# Needs rsvg-convert (librsvg). Then run make art.
+GREEN = \#eff4e8
+icons:
+	$(NODE) --experimental-strip-types --no-warnings tools/art.ts favicon \
+	    >art/favicon.svg
+	rsvg-convert -w 16 art/favicon.svg -o art/favicon-16.png
+	rsvg-convert -w 32 art/favicon.svg -o art/favicon-32.png
+	rsvg-convert -b '$(GREEN)' -w 180 art/matuku.svg -o art/icon-180.png
+	rsvg-convert -b '$(GREEN)' -w 192 art/matuku.svg -o art/icon-192.png
+	rsvg-convert -b '$(GREEN)' -w 512 art/matuku.svg -o art/icon-512.png
+
+# The site's drawing and icons, from art/ into the Worker.
 art:
 	$(NODE) --experimental-strip-types --no-warnings tools/art.ts
 
@@ -57,4 +70,4 @@ build:
 
 check: test typecheck build
 
-.PHONY: all test regress typecheck art lint build check
+.PHONY: all test regress typecheck art icons lint build check

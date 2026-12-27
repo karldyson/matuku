@@ -3,7 +3,8 @@ Copyright (c) 2026 Joe Abley. All rights reserved.
 This notice covers the artwork in this repository:
 
     art/matuku.svg
-    src/art.data.ts, which holds the same drawing
+    the icons made from it, which are everything else in art/
+    src/art.data.ts, which holds the same drawing and icons
 
 and any later drawing or logo added to it, including any file that
 holds the Strandkip name, the Strandkip gull or any other Strandkip
