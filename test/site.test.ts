@@ -23,6 +23,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { ICONS } from "../src/icons.ts";
 import { answerKept, keyOf, type Kept } from "../src/cache.ts";
 import { typeOf } from "../src/data.ts";
 import { parseRegistry, type Entry, type Registry } from "../src/iana.ts";
@@ -982,8 +983,8 @@ test("a page kept in the cache is the one asked for", async () => {
 		await ask(path);
 	assert.equal(cache.kept.size, paths.length);
 	// Nor is anything kept that is not a page.
-	for (const path of ["/ds/tld/nl", "/ds/lookup?tld=com", "/gull.svg",
-	    "/style.css"])
+	for (const path of ["/ds/tld/nl", "/ds/lookup?tld=com",
+	    ...Object.keys(ICONS), "/style.css"])
 		await ask(path);
 	assert.equal(cache.kept.size, paths.length);
 
