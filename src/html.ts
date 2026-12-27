@@ -380,7 +380,7 @@ function dots(data: Data, asked: View): string {
 		return `<th scope="col" id="by-${sort}"${on ? ` aria-sort="${
 		    up ? "ascending" : "descending"}"` : ""}${title === "" ? "" :
 		    ` title="${esc(title)}"`}><a href="${viewPath({ ...view, sort,
-		    other: on && !view.other, page: 1 })}">${label}</a></th>`;
+		    other: on && !view.other, page: 1 })}"><span>${label}</span></a></th>`;
 	};
 	const head = heading("tld", "TLD") + heading("domains", "Domains") +
 	    columns.map(([v]) => heading(id(v), v.which === "digests" ?
@@ -443,8 +443,11 @@ function dots(data: Data, asked: View): string {
 script has to be the whole name.` : ""}</p>`;
 	return `${filter(view)}
 <div class="wide"><table class="lines dots">
-<colgroup><col class="name"><col class="size">${columns.map(([, c]) =>
-	    c === "" ? "<col>" : `<col class="${c}">`).join("")}</colgroup>
+<colgroup><col class="name"><col class="size">${columns.map(([v, c]) => {
+		// Three digits need room for the arrow beside them.
+		const all = `${c}${v.value > 99 ? " long" : ""}`.trim();
+		return all === "" ? "<col>" : `<col class="${all}">`;
+	}).join("")}</colgroup>
 <thead>${columns.length === accepted ? "" : `<tr class="over"><td><td><th
 scope="colgroup" colspan="${accepted}">Would be accepted</th><th scope="colgroup"
 colspan="${columns.length - accepted}" class="denied">Would be denied</th></tr>
