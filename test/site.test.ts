@@ -33,6 +33,7 @@ import { FIRST_HOUR } from "../src/run.ts";
 import { answer } from "../src/site.ts";
 import type { Statement } from "../src/statements.ts";
 import { CloudStore } from "../src/store.ts";
+import { STYLE } from "../src/style.ts";
 import { METHOD, rough, share } from "../src/words.ts";
 import { favicon, FILE, render } from "../tools/art.ts";
 import { manyTlds, database, iana, MemoryBucket, report } from "./helpers.ts";
@@ -194,7 +195,7 @@ test("what the draft would deny is there, marked, where it is seen",
 
 	const { table } = await listed(get, "/");
 	assert.match(table, /<tr class="over"><td><td><th\s+scope="colgroup" colspan="9">Would be accepted<[^]*colspan="4" class="denied">Would be denied</);
-	assert.match(table, /id="by-a1"[^]*id="by-d1"[^]*id="by-d253"[^>]*><a [^>]*>253<[^]*id="by-d254"/);
+	assert.match(table, /id="by-a1"[^]*id="by-d1"[^]*id="by-d253"[^>]*><a [^>]*><span>253<[^]*id="by-d254"/);
 	assert.match(rowOf(table, ">com<"), /<td class="denied"><i>seen<\/i><td class="denied"><i>seen<\/i>(<td class="denied"><b>not observed<\/b>){2}<\/tr>/);
 	assert.match(rowOf(table, ">museum<"), /(<td class="denied"><b>not observed<\/b>){4}<\/tr>/);
 	assert.match(rowOf(table, ">org<"), /<td class="denied"><span class="gap"/);
@@ -348,6 +349,15 @@ test("the table of TLDs is sorted by any heading, either way", async () => {
 	assert.match(names, /id="by-domains"><a href="\/\?by=domains#by-domains"/);
 	assert.match((await listed(get, "/?by=-a13")).table,
 	    /id="by-a13" aria-sort="ascending"[^>]*><a href="\/\?by=a13#by-a13"/);
+
+	// The arrow goes after the heading's text, in its last line. Placed apart
+	// from the text, it has twice ended up above or below it.
+	assert.match(table, /aria-sort="descending"><a [^>]*><span>Domains<\/span><\/a>/);
+	const arrows = STYLE.match(/\.dots thead \[aria-sort[^}]*\}/g)!
+	    .filter((rule) => rule.includes("content"));
+	assert.equal(arrows.length, 2);
+	for (const rule of arrows)
+		assert.match(rule, /^[^{]* span::after \{(?!.*(position|display|float))/s);
 
 	const old = await ask("/ds/tlds");
 	assert.deepEqual([old.status, old.headers.get("Location")],

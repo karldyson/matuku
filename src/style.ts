@@ -142,11 +142,12 @@ table { border-collapse: separate; border-spacing: 0; width: 100% }
 .lines tbody tr:last-child > * { border-bottom: 0 }
 .lines .num { text-align: right; font-variant-numeric: tabular-nums }
 .dots { table-layout: fixed }
-.dots col { width: 27px }
+.dots col { width: 25px }
 .dots .d { width: 38px }
-.dots .d.bare { width: 27px }
+.dots .d.bare { width: 25px }
+.dots .long, .dots .d.long { width: 31px }
 .dots .name { width: 112px }
-.dots .size { width: 105px }
+.dots .size { width: 116px }
 .dots th, .dots td { padding: 0 2px; height: 44px; text-align: center;
   vertical-align: middle }
 .dots thead th { height: auto; padding: 0; font-weight: 600;
@@ -157,15 +158,16 @@ table { border-collapse: separate; border-spacing: 0; width: 100% }
 .dots .over td:first-child { position: sticky; left: 0; z-index: 1;
   background: #fff }
 .dots thead a { display: flex; align-items: flex-end; justify-content: center;
-  position: relative; min-height: 44px; padding: 0 1px 14px; line-height: 1.2; font-size: 13px; color: inherit;
-  text-decoration: none }
+  min-height: 44px; padding: 0 1px 8px; line-height: 1.2; font-size: 13px;
+  color: inherit; text-decoration: none }
 .dots thead th:nth-child(1) a { justify-content: flex-start }
 .dots thead th:nth-child(2) a { justify-content: flex-end }
 .dots thead a:hover { text-decoration: underline }
 .dots thead [aria-sort] { color: var(--ink) }
-.dots thead [aria-sort] a::after { content: "▾"; position: absolute;
-  bottom: -3px; line-height: 1 }
-.dots thead [aria-sort="ascending"] a::after { content: "▴" }
+/* Part of the heading's last line, so it is beside it at any width. */
+.dots thead [aria-sort] span::after { content: "▾"; margin-left: 1px;
+  font-size: 11px; line-height: 1 }
+.dots thead [aria-sort="ascending"] span::after { content: "▴" }
 .dots .n, .dots th:nth-child(2) { padding-right: 12px; text-align: right;
   font-variant-numeric: tabular-nums }
 nav { display: flex; align-items: center; justify-content: center;
@@ -258,7 +260,7 @@ footer p { margin-top: 12px; max-width: 76ch }
   .dots .name { width: 112px }
   .dots col { width: 40px }
   .dots .d { width: 56px }
-  .dots .d.bare { width: 40px }
+  .dots .d.bare, .dots .long, .dots .d.long { width: 40px }
   .broad { min-width: 640px }
   .broad .name { width: 128px }
   .broad tbody th:not([colspan]), .broad .corner { position: sticky; left: 0;
