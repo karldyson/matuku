@@ -26,8 +26,9 @@
 import { key, type Data, type Pair, type ProofRow, type Sighting, type Tld,
     type Value } from "./data.ts";
 import type { Stored } from "./site.ts";
+import { headed } from "./statements.ts";
 import { atTime, CONTACT, count, DRAFT, fromWhom, invitation, inWords, kindOf,
-    levels, LICENCE, many, METHOD, noData, offerOf, offerWords, pairName, pairPath, PRIVATE_USE,
+    KINDS, levels, LICENCE, many, METHOD, noData, offerOf, offerWords, pairName, pairPath, PRIVATE_USE,
     proofPath, readTlds, ruling, said, seenWords,
     SITE, speakOf, tally, whereSaid, whereSeen, why, zoneName, zonePath, zoneState } from "./words.ts";
 
@@ -93,6 +94,7 @@ export function everyTld(data: Data): string {
 	const seen = new Map<string, Sighting[]>();
 	for (const s of [...data.root?.sightings ?? [], ...data.sightings])
 		seen.set(s.tld, [...seen.get(s.tld) ?? [], s]);
+	const stated = data.statements.filter((s) => s.kind !== "software");
 	return `All TLDs, and what we have seen in each\n\n` + table([["TLD",
 	    "LAST READ", "DELEGATIONS", "SIGNED", "ALGORITHMS", "DIGEST TYPES"],
 	    ...[...data.root === null ? [] : [data.root.zone],
@@ -102,21 +104,20 @@ export function everyTld(data: Data): string {
 		    String(t.delegations ?? "-"), String(t.signed ?? "-"),
 		    list(s.map((x) => x.algorithm)),
 		    list(s.map((x) => x.digestType))];
-	    })]) + (data.statements.length === 0 ? "" :
+	    })]) + (stated.length === 0 ? "" :
 	    "\nWhat registries say they accept for new keys\n\n" +
 	    table([["TLD", "ALGORITHMS", "DIGEST TYPES"],
-		...data.statements.flatMap((x) => x.tlds.map((tld) => [tld,
+		...stated.flatMap((x) => x.tlds.map((tld) => [tld,
 		    list(x.accepts.algorithms), list(x.accepts.digests)]))])) +
 	    `\n${TERMS_LINE}`;
 }
 
 function statements(data: Data): string {
-	return data.statements.map((s) => "What the registry says, and not what " +
-	    "we have seen\n\n" + said(data, s).map(({ title, values }) =>
-	    `${title}:\n` + [...values.algorithms, ...values.digests].map((v) =>
-		`  ${kindOf(v)} ${v.value} ${v.name}\n`).join("")).join("\n") +
-	    "\n" + wrap(`${s.kind === "message" ? "Message" : "Documentation"
-	    } from ${s.by}: ${s.title}${whereSaid(s)}`) + `${s.url}\n\n` +
+	return data.statements.map((s) => `${headed(s)[0]}\n\n` +
+	    wrap(headed(s)[1]) + said(data, s).map(({ title, values }) =>
+	    `\n${title}:\n` + [...values.algorithms, ...values.digests].map((v) =>
+		`  ${kindOf(v)} ${v.value} ${v.name}\n`).join("")).join("") +
+	    "\n" + wrap(`${KINDS[s.kind]} from ${s.by}: ${s.title}${whereSaid(s)}`) + `${s.url}\n\n` +
 	    wrap(`\u201c${s.quotation}\u201d`) + (s.translation === undefined ? "" :
 	    wrap(`Our translation: ${s.translation}`)) + "\n").join("");
 }

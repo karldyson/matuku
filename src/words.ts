@@ -129,12 +129,18 @@ export const invitation = (tld: string): string[] => [
     "If you cannot share the zone, we would still like to hear from you: " +
     "how many delegations have each pair, or which ones you accept."];
 
+export const KINDS: Record<Statement["kind"], string> = {
+    documentation: "Documentation", message: "Message", software: "Manual" };
+
 // What a registry's statement says of the values, as titles and lists. What it
 // does not mention, of those that the proposed rules would accept, is a list
 // too: we read nothing into it, but it is worth seeing.
 export function said(data: Data, s: Statement):
     { title: string; stand: Stand | null; values: Record<Which, Value[]> }[] {
 	const { registries } = data;
+	// The software's default is no word of the registry's on any value.
+	if (s.kind === "software")
+		return [];
 	const lists = (of: (which: Which) => Value[]) => ({
 	    algorithms: of("algorithms"), digests: of("digests") });
 	const since = s.refuses?.since;

@@ -13,6 +13,13 @@ from what we have seen, and never changes a total or a share.
 a message from someone who speaks for it. A registrar's list, or a
 software maker's, is only a clue to where to look, and is not shown.
 
+There is one exception (Joe, 27 December 2026): a registry that writes the
+software it runs, as CZ.NIC does for .cz. What that software's manual says
+it does by default may be cited on the TLD's page, quoted, and with words
+that say it is a default and is not confirmed for the TLD. It marks no
+value, in any table or list, since it is not the registry's word on what it
+accepts. A statement from the registry replaces it.
+
 **What is recorded.** Only what was said. Most statements name algorithms
 and digest types separately, and some registries make the DS themselves
 from a key, so a statement marks an algorithm or a digest type. It marks

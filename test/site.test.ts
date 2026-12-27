@@ -431,6 +431,24 @@ test("what a registry says is shown apart from what is seen", async () => {
 	    /say they accept it: nl\./);
 });
 
+test("what a registry's software does marks nothing", async () => {
+	const { get, store } = await make({ statements: [{ ...says("org", [], []),
+	    kind: "software", caveat: "Not <confirmed>.", refuses: undefined }] });
+	const plain = await make();
+	for (const s of [store, plain.store])
+		await s.everyTld("2026-12-27", manyTlds("com", "org"));
+	for (const path of ["/", "/?info=registry", "/ds/algorithm/13", "/ds/tlds.txt"])
+		assert.equal(await get(path), await plain.get(path), path);
+	const page = await get("/ds/tld/org");
+	assert.match(page, /<h2>What the registry’s software does by default<\/h2>\s*<p class="sub">Not &#60;confirmed&#62;\.<[^]*<strong>Manual<\/strong> from/);
+	assert.doesNotMatch(page, /What the registry says|Not mentioned|Accepted for/);
+	const text = await get("/ds/tld/org.txt");
+	assert.match(text, /software does by default\n\nNot <confirmed>\.\n[^]*Manual from/);
+	assert.doesNotMatch(text, /Not mentioned/);
+	const [json] = JSON.parse(await get("/ds/tld/org.json")).statements;
+	assert.deepEqual([json.kind, json.caveat], ["software", "Not <confirmed>."]);
+});
+
 test("IANA's words are the root zone's registry's", async () => {
 	const { get, store } = await make({ statements: [
 	    { ...says(".", [13, 19], [5]), tlds: [".", "int"] }] });

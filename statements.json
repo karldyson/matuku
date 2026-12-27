@@ -65,6 +65,21 @@
 		"quotation": "Please note that algorithms 5 (RSASHA1),7 (RSASHA1-NSEC3-SHA1) and digest type 1 (SHA1) are no longer supported by SWITCH."
 	},
 	{
+		"tlds": ["cz"],
+		"by": "CZ.NIC",
+		"kind": "software",
+		"title": "FRED documentation, version 2026.2",
+		"section": "“Keysets”",
+		"url": "https://fred.nic.cz/documentation/html/EPPReference/ManagedObjects/Keysets.html",
+		"checked": "2026-12-27",
+		"caveat": "CZ.NIC runs .cz on FRED, which it writes itself. This is what FRED does by default. We have not yet confirmed that .cz is configured this way.",
+		"accepts": {
+			"algorithms": [],
+			"digests": []
+		},
+		"quotation": "Algorithm number defined by IANA […] The FRED EPP server does not allow to use 0, 1, 2 and 252 by default."
+	},
+	{
 		"tlds": ["jp"],
 		"by": "JPRS",
 		"kind": "documentation",
