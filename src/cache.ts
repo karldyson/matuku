@@ -26,6 +26,7 @@
  */
 
 import { queryOf, viewOf } from "./html.ts";
+import { ICONS } from "./icons.ts";
 import { answer, MAX_AGE, type Site } from "./site.ts";
 
 export type Kept = {
@@ -47,10 +48,10 @@ export async function answerKept(request: Request, site: Site, cache: Kept,
     later: (p: Promise<unknown>) => void, now = Date.now()):
     Promise<Response> {
 	const url = new URL(request.url);
-	// The gull and the style sheet are not made from anything, and a lookup
+	// The icons and the style sheet are not made from anything, and a lookup
 	// is only a redirect.
-	if (request.method !== "GET" || ["/ds/lookup", "/gull.svg",
-	    "/style.css"].includes(url.pathname))
+	if (request.method !== "GET" || Object.hasOwn(ICONS, url.pathname) ||
+	    ["/ds/lookup", "/style.css"].includes(url.pathname))
 		return answer(request, site, now);
 	const key = keyOf(url);
 	const kept = await cache.match(key);

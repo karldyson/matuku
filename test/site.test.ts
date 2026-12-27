@@ -23,6 +23,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { ICONS } from "../src/icons.ts";
 import { answerKept, keyOf, type Kept } from "../src/cache.ts";
 import { typeOf } from "../src/data.ts";
 import { parseRegistry, type Entry, type Registry } from "../src/iana.ts";
@@ -33,7 +34,7 @@ import { answer } from "../src/site.ts";
 import type { Statement } from "../src/statements.ts";
 import { CloudStore } from "../src/store.ts";
 import { METHOD, rough, share } from "../src/words.ts";
-import { FILE, render } from "../tools/art.ts";
+import { favicon, FILE, render } from "../tools/art.ts";
 import { manyTlds, database, iana, MemoryBucket, report } from "./helpers.ts";
 
 // Made-up registries: algorithms 5, 8, 13, 18, 19 and 253 are to be accepted, and
@@ -762,6 +763,66 @@ test("words that are not ours are escaped, and there is no JavaScript",
 	assert.match(await get("/"), /N&#60;13&#62;/);
 });
 
+test("every page has an icon for a tab and one for a home screen",
+    async () => {
+	const { get, ask } = await make();
+	const image = async (path: string, type: string) => {
+		const r = await ask(path);
+		assert.equal(r.status, 200, path);
+		assert.equal(r.headers.get("Content-Type"), type, path);
+		assert.equal(r.headers.get("Cache-Control"),
+		    "public, max-age=86400", path);
+		return Buffer.from(await r.arrayBuffer());
+	};
+	// A PNG's width, height and colour type: 2 has no transparency, which a
+	// home screen would show as black.
+	const isPng = (b: Buffer, size: number, opaque: boolean) => {
+		assert.equal(b.subarray(1, 4).toString(), "PNG");
+		assert.deepEqual([b.readUInt32BE(16), b.readUInt32BE(20)],
+		    [size, size]);
+		assert.equal(b[25] === 2, opaque);
+	};
+
+	for (const path of ["/", "/ds/tld/com", "/method", "/nowhere"]) {
+		const page = await ask(path);
+		assert.match(page.headers.get("Content-Security-Policy")!,
+		    /; manifest-src 'self';/);
+		const links = [...(await page.text()).matchAll(
+		    /<link rel="(icon|apple-touch-icon|manifest)" href="([^"]*)"/g)]
+		    .map((m) => m[2]);
+		assert.deepEqual(links, ["/favicon.ico", "/favicon.svg",
+		    "/apple-touch-icon.png", "/site.webmanifest"], path);
+	}
+
+	assert.match((await image("/favicon.svg", "image/svg+xml")).toString(),
+	    /^<svg [^>]*viewBox="133 11 58 58">[^]*<\/svg>\n$/);
+	isPng(await image("/apple-touch-icon.png", "image/png"), 180, true);
+
+	const ico = await image("/favicon.ico", "image/x-icon");
+	assert.deepEqual([ico.readUInt16LE(0), ico.readUInt16LE(2),
+	    ico.readUInt16LE(4)], [0, 1, 2]);
+	let end = 6 + 2 * 16;
+	for (const [i, size] of [16, 32].entries()) {
+		const at = 6 + 16 * i;
+		assert.deepEqual([ico[at], ico[at + 1]], [size, size]);
+		const start = ico.readUInt32LE(at + 12);
+		assert.equal(start, end);
+		end = start + ico.readUInt32LE(at + 8);
+		isPng(ico.subarray(start, end), size, false);
+	}
+	assert.equal(end, ico.length);
+
+	const manifest = JSON.parse((await image("/site.webmanifest",
+	    "application/manifest+json")).toString());
+	assert.equal(manifest.name, "tldparams");
+	assert.equal(manifest.display, "standalone");
+	assert.ok((await get(manifest.start_url)).includes("tldparams"));
+	assert.deepEqual(manifest.icons.map((i: { purpose?: string }) =>
+	    i.purpose ?? "any"), ["any", "any", "maskable"]);
+	for (const { src, sizes, type } of manifest.icons)
+		isPng(await image(src, type), Number(sizes.split("x")[0]), true);
+});
+
 test("the front page explains the strandkip", async () => {
 	const { get, ask } = await make();
 	assert.match(await get("/"), /This <a href="https:\/\/strandkip\.nl\/">strandkip<\/a> is\sdressed as a matuku/);
@@ -769,6 +830,8 @@ test("the front page explains the strandkip", async () => {
 	assert.equal(gull.headers.get("Content-Type"), "image/svg+xml");
 	assert.match(await gull.text(), /^<svg [^]*<\/svg>\n$/);
 	assert.equal(readFileSync(FILE, "utf8"), render(), "run make art");
+	assert.equal(readFileSync("art/favicon.svg", "utf8"), favicon(),
+	    "run make icons, and make art");
 	assert.match((await ask("/style.css")).headers.get("Content-Type")!,
 	    /^text\/css/);
 });
@@ -920,8 +983,8 @@ test("a page kept in the cache is the one asked for", async () => {
 		await ask(path);
 	assert.equal(cache.kept.size, paths.length);
 	// Nor is anything kept that is not a page.
-	for (const path of ["/ds/tld/nl", "/ds/lookup?tld=com", "/gull.svg",
-	    "/style.css"])
+	for (const path of ["/ds/tld/nl", "/ds/lookup?tld=com",
+	    ...Object.keys(ICONS), "/style.css"])
 		await ask(path);
 	assert.equal(cache.kept.size, paths.length);
 

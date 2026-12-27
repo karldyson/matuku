@@ -51,8 +51,10 @@ than the evidence shows.
   the phrases that both use in `src/words.ts`. `src/style.ts` is the
   style sheet.
 - `art/matuku.svg`: the site's gull, drawn in strandkip/private
-  (`graphics/avatars/`) and copied here. `make art` builds
-  `src/art.data.ts` from it. It is not under the ISC licence, but
+  (`graphics/avatars/`) and copied here. `make icons` makes the site's icons
+  from it, beside it: the head alone for a browser's tab, all of it for a
+  phone's home screen. `make art` builds `src/art.data.ts` from them all, and
+  `src/icons.ts` serves them. They are not under the ISC licence, but
   `LICENCE.artwork`.
 - `test/`: tests of the TypeScript, on plain Node.js. `tests/`: tests of
   the collector, POSIX sh, TAP, with a stand-ins for curl and kdig.
