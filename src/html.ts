@@ -28,12 +28,12 @@ import { key, typeOf, type Data, type Pair, type ProofRow, type Sighting,
     type Tld, type Value } from "./data.ts";
 import type { Which } from "./iana.ts";
 import type { Stored } from "./site.ts";
-import { stands, type Stand, type Statement } from "./statements.ts";
+import { headed, stands, type Stand, type Statement } from "./statements.ts";
 import { STYLE } from "./style.ts";
 import { ICON_LINKS } from "./icons.ts";
 import { ROOT } from "./transfers.ts";
 import { atTime, CONTACT, count, DRAFT, DRAFT_NAME, fromWhom, invitation,
-    inWords, isCurrent, levels, LICENCE, many, METHOD, noData, offerOf,
+    inWords, isCurrent, KINDS, levels, LICENCE, many, METHOD, noData, offerOf,
     offerWords, pairName, pairPath, POST_QUANTUM, PRIVATE_USE, proofPath, PROOFS, readTlds,
     rough, said, share, ruling, seenWords, SOURCE, speakOf, tally, TERMS,
     whereSaid, whereSeen, why, zoneName, zonePath, zoneState, type Passage } from "./words.ts";
@@ -531,8 +531,7 @@ function statement(data: Data, s: Statement): string {
 ${chips("Algorithms", values.algorithms, c)}${
 		    chips("Digest types", values.digests, c)}`;
 	}).join("") + `<h3>Source</h3>
-<p class="src"><strong>${s.kind === "message" ? "Message" : "Documentation"
-	    }</strong> from ${esc(s.by)}: <a href="${esc(s.url)}">${esc(s.title)
+<p class="src"><strong>${KINDS[s.kind]}</strong> from ${esc(s.by)}: <a href="${esc(s.url)}">${esc(s.title)
 	    }</a>${esc(whereSaid(s))}</p>
 <blockquote><p${s.lang === undefined ? "" : ` lang="${esc(s.lang)}"`}>${
 	    esc(s.quotation)}</p>${s.translation === undefined ? "" :
@@ -580,12 +579,12 @@ export function oneTld(data: Data, t: Tld, proofs: ProofRow[]): string {
 		    registries.value("digests", s.digestType)))}</a></th>${
 		    evidenceOf(s, p)}</tr>`;
 	}).join("\n");
-	const stated = data.statements.length === 0 ? "" : `<section class="said">
-<h2>What the registry says</h2>
-<p class="sub">These are the registry&#8217;s words, and not what we have seen.</p>
-${data.statements.map((s) => statement(data, s)).join("\n")}
+	const stated = data.statements.map((s) => `<section class="said">
+<h2>${esc(headed(s)[0])}</h2>
+<p class="sub">${esc(headed(s)[1])}</p>
+${statement(data, s)}
 </section>
-`;
+`).join("");
 	return page({ title: `${zoneName(t.tld)} on tldparams`, path: zonePath(t.tld),
 	    fresh: data.fresh, body: `<div class="title"><h1>${esc(zoneName(t.tld))}</h1>
 <p>${data.sightings.length === 0 ? "" : `${many(distinct((s) => s.algorithm),

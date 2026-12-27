@@ -29,6 +29,11 @@ const GOOD: Statement = { tlds: ["nl"], by: "A registry",
     checked: "2026-12-25", accepts: { algorithms: [13], digests: [2] },
     refuses: { algorithms: [5], digests: [1] }, quotation: "We take 13." };
 
+// What the registry's software does unless told otherwise.
+const DEFAULT: Statement = { ...GOOD, kind: "software",
+    caveat: "Not confirmed.", accepts: { algorithms: [], digests: [] },
+    refuses: undefined };
+
 test("the list of statements is as it should be", () => {
 	assert.ok(STATEMENTS.length > 0);
 	for (const s of STATEMENTS)
@@ -41,6 +46,11 @@ test("the list of statements is as it should be", () => {
 test("a statement that is wrong is noticed", () => {
 	assert.equal(wrong(GOOD), null);
 	assert.equal(wrong({ ...GOOD, tlds: [".", "arpa"] }), null);
+	assert.equal(wrong(DEFAULT), null);
+	for (const change of [{ caveat: undefined }, { caveat: "" },
+	    { accepts: GOOD.accepts }, { refuses: GOOD.refuses }])
+		assert.notEqual(wrong({ ...DEFAULT, ...change }), null,
+		    JSON.stringify(change));
 	const bad: Partial<Statement>[] = [
 		{ tlds: [] }, { tlds: [".nl"] }, { tlds: ["NL"] },
 		{ kind: "rumour" as any }, { url: "http://registry.example/" },
@@ -51,6 +61,7 @@ test("a statement that is wrong is noticed", () => {
 		{ accepts: { algorithms: [5], digests: [] } },
 		{ accepts: { algorithms: [], digests: [] } },
 		{ refuses: { algorithms: [], digests: [], since: "2021" } },
+		{ caveat: "Perhaps" },
 	];
 	for (const change of bad)
 		assert.notEqual(wrong({ ...GOOD, ...change }), null,

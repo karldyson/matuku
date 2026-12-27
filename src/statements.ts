@@ -37,8 +37,12 @@ export interface Statement {
 	// The registry. Never a person.
 	by: string;
 	// Its documentation, or a message from someone who speaks for it. One
-	// that came by private e-mail is only here if its sender agrees.
-	kind: "documentation" | "message";
+	// that came by private e-mail is only here if its sender agrees. Or the
+	// manual of the software that it runs, if it makes that itself: what that
+	// does by default says nothing certain of the TLD, so it has a caveat, and
+	// marks no value.
+	kind: "documentation" | "message" | "software";
+	caveat?: string;
 	title: string;
 	section?: string;
 	// What it is written in, if that is not English.
@@ -70,8 +74,10 @@ export function wrong(s: Statement): string | null {
 	const { accepts, refuses } = s;
 	if (s.tlds.length === 0 || !s.tlds.every((t) => t === "." || TLD.test(t)))
 		return "it is not about any TLD or the root zone";
-	if (s.kind !== "documentation" && s.kind !== "message")
-		return "it is neither documentation nor a message";
+	if (!["documentation", "message", "software"].includes(s.kind))
+		return "it is not documentation, a message or software";
+	if ((s.kind === "software") !== (s.caveat !== undefined && s.caveat !== ""))
+		return "software needs a caveat, and nothing else has one";
 	if (!s.url.startsWith("https://") || s.by === "" || s.title === "" ||
 	    s.quotation === "")
 		return "it does not say who says it, and where";
@@ -87,10 +93,20 @@ export function wrong(s: Statement): string | null {
 		if (new Set(all).size !== all.length)
 			return "a value is there twice";
 	}
-	if (accepts.algorithms.length + accepts.digests.length === 0)
-		return "it says nothing";
+	const values = accepts.algorithms.length + accepts.digests.length;
+	if (s.kind === "software" ? values > 0 || refuses !== undefined :
+	    values === 0)
+		return s.kind === "software" ? "software speaks for no registry" :
+		    "it says nothing";
 	return null;
 }
+
+// What the section of a TLD's page is called that has a statement, and what
+// it says before it.
+export const headed = (s: Statement): [string, string] =>
+    s.kind === "software" ? ["What the registry’s software does by default",
+	s.caveat!] : ["What the registry says",
+	"These are the registry’s words, and not what we have seen."];
 
 export type Stand = "accepts" | "refuses";
 
@@ -99,7 +115,7 @@ export type Stand = "accepts" | "refuses";
 export function stands(statements: Statement[]):
     Map<string, Map<string, Stand>> {
 	const all = new Map<string, Map<string, Stand>>();
-	for (const s of statements)
+	for (const s of statements.filter((s) => s.kind !== "software"))
 		for (const tld of s.tlds) {
 			const mine = all.get(tld) ?? new Map<string, Stand>();
 			all.set(tld, mine);
