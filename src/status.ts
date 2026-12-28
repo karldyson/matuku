@@ -144,10 +144,12 @@ export async function status(db: D1Database, now: number,
 			`CZDS last offered it to us on ${inWords(r.offered!)}.` :
 			detail(r, source, failed) });
 	}
-	if (silent && asked !== undefined)
-		problems.push({ zone: null, worked: asked.day, since: asked.day,
-		    detail: "It has not given us its list of zones since, so " +
-			"none of them can be read." });
+	if (silent)
+		problems.push({ zone: null, worked: asked?.day ?? null,
+		    since: asked?.day ?? "", detail: asked === undefined ?
+			"It has never given us its list of zones." :
+			"It has not given us its list of zones since, so none " +
+			"of them can be read." });
 
 	const by = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 	problems.sort((a, b) => by(b.since, a.since) ||

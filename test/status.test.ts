@@ -128,6 +128,12 @@ test("if CZDS gives us no list, that is one problem and not a thousand",
 	    "none of them can be read."]);
 });
 
+test("if CZDS has never given us a list, that is a problem too", async () => {
+	const { look } = await make();
+	assert.deepEqual(problems(await look(at(20), [], [])),
+	    ["CZDS null: It has never given us its list of zones."]);
+});
+
 test("a TLD that has left the root zone is not a problem", async () => {
 	const { day, look, store } = await make();
 	await store.everyTld("2026-12-20", manyTlds("com", "org", "app"));
