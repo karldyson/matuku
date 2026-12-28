@@ -27,6 +27,7 @@ import { key, type Data, type Pair, type ProofRow, type Sighting, type Tld,
     type Value } from "./data.ts";
 import type { Stored } from "./site.ts";
 import { headed } from "./statements.ts";
+import { lastList, partName, problemName, summary, type Status } from "./status.ts";
 import { atTime, CONTACT, CONTRIBUTE, count, DRAFT, fromWhom, invitation, inWords, kindOf,
     KINDS, levels, LICENCE, many, METHOD, noData, offerOf, offerWords, pairName, pairPath, PRIVATE_USE,
     proofPath, readTlds, ruling, said, seenWords,
@@ -201,6 +202,16 @@ export function contribute(): string {
 	    .join("\n") + `\nWrite to us: ${CONTACT}\n`;
 }
 
+export function status(s: Status): string {
+	return `Status\n\n${wrap(summary(s))}\n` + table([["ZONES", "EXPECTED",
+	    "COLLECTED"], ...s.parts.map((p) => [partName(p), String(p.expected),
+		String(p.collected)])]) + `\n${wrap(lastList(s))}` +
+	    (s.problems.length === 0 ? "" : "\nNot working\n\n" +
+	    table([["ZONE", "LAST WORKED", "WHAT WE KNOW"],
+		...s.problems.map((p) => [problemName(p, (z) => z),
+		    p.worked ?? "never", p.detail])]));
+}
+
 export function method(): string {
 	return METHOD.map(([title, text]) => `${title}\n\n${wrap(text)}`)
 	    .join("\n") + `\nThe proposed rules: ${DRAFT}\n`;
@@ -215,6 +226,9 @@ const valueJson = (v: Value) => ({ value: v.value, name: v.name,
     description: v.description,
     ...Object.fromEntries(levels(v).map(([w, l]) => [w, l])),
     proposed: v.deny.length === 0 ? "accept" : "deny", because: v.deny });
+
+export const statusJson = (s: Status): unknown => ({ source: SITE,
+    licence: LICENCE, ...s });
 
 export function frontJson(data: Data): unknown {
 	const { registries } = data;

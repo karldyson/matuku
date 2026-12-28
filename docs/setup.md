@@ -114,6 +114,11 @@ username or password is wrong. It tries three times a day and then waits
 for the next, so as not to lock the account. A zone that could not be
 read is tried again the next day, and that day is a gap.
 
+## What is broken
+
+https://tldparams.org/status lists the zones that we should have data for and
+do not, with the last day on which each worked. The log has more on each.
+
 ## A registry that reports on its own zones
 
 It makes its own token, as https://tldparams.org/contribute says, and sends

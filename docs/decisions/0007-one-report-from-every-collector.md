@@ -56,7 +56,7 @@ A reading no longer has the file's size and date, which nothing showed. For a
 zone that is cut short, the reason has the type of the last record and how
 many SOAs there were, and no longer how many lines came after the last.
 
-## Still to do
+## If the reports stop
 
-Notice when a registry that reports each day has stopped. No script can
-report that it did not run.
+No script can report that it did not run. `/status` lists every zone that we
+should have data for and do not, a registry's as well as our own.

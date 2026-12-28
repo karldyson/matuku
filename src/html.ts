@@ -29,6 +29,7 @@ import { key, typeOf, type Data, type Pair, type ProofRow, type Sighting,
 import type { Which } from "./iana.ts";
 import type { Stored } from "./site.ts";
 import { headed, stands, type Stand, type Statement } from "./statements.ts";
+import { lastList, partName, problemName, summary, type Status } from "./status.ts";
 import { STYLE } from "./style.ts";
 import { ICON_LINKS } from "./icons.ts";
 import { ROOT } from "./transfers.ts";
@@ -78,6 +79,7 @@ in which top-level domains?</p></div>` :
 	    ...(p.json === false ? [] : [`<a href="${p.path}.json">JSON</a>`]),
 	    `<a href="/method">Method</a>`,
 	    `<a href="/contribute">How to contribute</a>`,
+	    `<a href="/status">Status</a>`,
 	    `<a href="${SOURCE}">Source, problems and suggestions</a>`];
 	return `<!DOCTYPE html>
 <html lang="en">
@@ -745,6 +747,29 @@ ${CONTRIBUTE.map(({ title, parts }) => `<h2>${esc(title)}</h2>${parts.map((p) =>
 	    `<pre>${esc(p.code)}</pre>`).join("\n")}`).join("\n")}
 <h2>Write to us</h2><p><a href="mailto:${CONTACT}">${CONTACT}</a></p>
 </section>` });
+}
+
+export function status(s: Status): string {
+	const link = (zone: string | null, name: string) =>
+	    // CZDS has no page here, and nor do zones below a TLD yet.
+	    zone === null || (zone !== ROOT && zone.includes(".")) ? esc(name) :
+	    `<a href="${esc(zonePath(zone))}">${esc(name)}</a>`;
+	return page({ title: "Status of tldparams", path: "/status",
+	    body: `<div class="title"><h1 class="small">Status</h1></div>
+<section><p class="sub">${esc(summary(s))} ${esc(lastList(s))}</p>
+<div class="wide"><table class="lines"><thead><tr><th scope="col">Zones</th>
+<th scope="col" class="num">Expected</th><th scope="col" class="num">Collected</th>
+</tr></thead><tbody>${s.parts.map((p) => `<tr><th scope="row">${partName(p)
+	    }</th><td class="num">${count(p.expected)}</td><td class="num">${
+	    count(p.collected)}</td></tr>`).join("\n")}</tbody></table></div></section>
+${s.problems.length === 0 ? "" : `<section><h2>Not working</h2>
+<p class="sub">The newest problem is first.</p>
+<div class="wide"><table class="lines"><thead><tr><th scope="col">Zone</th>
+<th scope="col">Last worked</th><th scope="col">What we know</th></tr></thead>
+<tbody>${s.problems.map((p) => `<tr><th scope="row">${
+	    link(p.zone, problemName(p, zoneName))}</th><td>${p.worked === null ?
+	    "Never" : inWords(p.worked)}</td><td>${esc(p.detail)}</td></tr>`)
+	    .join("\n")}</tbody></table></div></section>`}` });
 }
 
 export function method(): string {

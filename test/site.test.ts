@@ -771,7 +771,7 @@ test("words that are not ours are escaped, and there is no JavaScript",
     async () => {
 	const { get, ask } = await make();
 	for (const path of ["/", "/?by=-d2", "/ds/tld/com", "/ds/algorithm/13",
-	    "/ds/digest/2", "/method", "/contribute", "/ds/tld/nl",
+	    "/ds/digest/2", "/method", "/contribute", "/status", "/ds/tld/nl",
 	    "/nowhere"]) {
 		const page = await ask(path);
 		const policy = page.headers.get("Content-Security-Policy")!;

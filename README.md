@@ -39,6 +39,10 @@ send us only the totals:
 [reporters.json](reporters.json) lists those that do
 ([decision 0007](docs/decisions/0007-one-report-from-every-collector.md)).
 
+[tldparams.org/status](https://tldparams.org/status) says how many zones we
+got data for in the last day, and lists those that we did not, whatever the
+reason.
+
 The site shows the algorithms and digest types across the TLDs, each TLD
 at a glance, and each proof. It judges what it finds by the rules proposed
 in
