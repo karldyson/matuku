@@ -30,6 +30,7 @@ import { decodeMessage } from "./dns/wire.ts";
 import { typeName } from "./dns/constants.ts";
 import { ICONS } from "./icons.ts";
 import * as html from "./html.ts";
+import { status } from "./status.ts";
 import { proofObject } from "./store.ts";
 import { STYLE, styleHash } from "./style.ts";
 import * as text from "./text.ts";
@@ -154,6 +155,12 @@ async function get(url: URL, site: Site, now: number): Promise<Response> {
 	if (path === "/contribute" && form !== "json")
 		return reply(form === "html" ? html.contribute() :
 		    text.contribute(), form);
+	if (path === "/status") {
+		const s = await status(site.DB, now);
+		return reply(form === "html" ? html.status(s) :
+		    form === "txt" ? text.status(s) :
+		    json(text.statusJson(s)), form);
+	}
 	if (path === "/method" && form !== "json")
 		return reply(form === "html" ? html.method() : text.method(),
 		    form);

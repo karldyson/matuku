@@ -49,6 +49,8 @@ than the evidence shows.
 - `src/cache.ts`: what a page is kept under in Cloudflare's cache. A page that
   comes to depend on its query has to be added to `keyOf()`: PR 11's sorting
   passed its tests and did nothing on the live site, for want of that.
+- `src/status.ts`: what `/status` says: which zones we should have data for,
+  and which have stopped or never worked.
 - `src/site.ts`: the site at tldparams.org: what is at each address.
   `src/data.ts` reads what a page needs from D1. `src/html.ts` and
   `src/text.ts` make the pages, and their text and JSON versions, with
@@ -149,6 +151,11 @@ than the evidence shows.
   with no other wait in between, or one of them is lost.
 - The Container's run is over when it stops by itself, not when every zone has
   been reported on: a zone with two servers may be reported on twice.
+- `/status` works out what is broken from what was last read, each time it is
+  asked, so nothing has to run to notice that nothing ran (Joe, 28 December
+  2026). Numbers first, then the problems, the oldest last. Telling someone, by
+  e-mail or a feed, is for later. What a registry's own machine says of a
+  failure is not shown there.
 - "Not observed", never "not supported". We look only for signs that a
   pair is accepted.
 - The format of CZDS's files comes from older registry agreements: one
