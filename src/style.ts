@@ -241,6 +241,8 @@ details > .wide { padding-bottom: 16px }
 .prose h2 { margin: 24px 0 4px }
 pre { overflow-x: auto; margin: 12px 0; padding: 12px 16px; border-radius: 6px;
   background: var(--pale); font-size: 14px }
+code { padding: 1px 5px; border-radius: 4px; background: var(--pale);
+  font-size: 14px; white-space: nowrap }
 .notice { margin-top: 24px; padding: 12px 16px; border-left: 3px solid
   var(--warn); background: var(--pale); max-width: 76ch }
 footer { margin-top: 24px; font-size: 14px; color: var(--dim) }

@@ -732,10 +732,12 @@ ${same ? "" : shown(first, "First proof", "first")}
 <section class="folds">${fold(PROOFS)}</section>` });
 }
 
-// Our own words, so an address in them is one to follow.
+// Our own words, so an address in them is one to follow, and marks are marks.
 const followed = (text: string): string => esc(text).replace(
     /https:[^ ,]+(?<![.:])/g, (url) => `<a href="${url}">${
-    url.split("/").at(-1) || url}</a>`);
+    url.split("/").at(-1) || url}</a>`)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
 
 export function contribute(): string {
 	return page({ title: "How to contribute to tldparams",

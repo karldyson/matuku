@@ -1084,7 +1084,13 @@ test("a registry can read how to contribute", async () => {
 	assert.equal(wrong({ ...JSON.parse(entry.code), sha256: "0a".repeat(32) }),
 	    null);
 
+	assert.match(page, /unless you add <code>--names<\/code>,/);
+	assert.match(page, /<strong>The token is random\.[^*`]+<\/strong>/);
+	assert.doesNotMatch(page.replace(/<style>[^]*<\/style>/, ""), /`|\*\*/);
+
 	const text = await get("/contribute.txt");
+	assert.match(text, /unless you add --names,/);
+	assert.doesNotMatch(text, /`|\*\*/);
 	assert.match(text, /^    for zone in example \$below$/m);
 	assert.doesNotMatch(text.replace(/^ .*$/gm, "").replace(/\S{60,}/g, ""),
 	    /.{80}/);
