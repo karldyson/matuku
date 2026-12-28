@@ -21,22 +21,23 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { ICONS } from "../src/icons.ts";
 import { answerKept, keyOf, type Kept } from "../src/cache.ts";
 import { typeOf } from "../src/data.ts";
 import { parseRegistry, type Entry, type Registry } from "../src/iana.ts";
 import { NO_OFFERS, update } from "../src/offers.ts";
-import { parseResults } from "../src/report.ts";
 import { FIRST_HOUR } from "../src/run.ts";
 import { answer } from "../src/site.ts";
 import type { Statement } from "../src/statements.ts";
 import { CloudStore } from "../src/store.ts";
 import { STYLE } from "../src/style.ts";
-import { METHOD, rough, share } from "../src/words.ts";
+import { CONTRIBUTE, METHOD, rough, share } from "../src/words.ts";
 import { favicon, FILE, render } from "../tools/art.ts";
-import { manyTlds, database, iana, MemoryBucket, report } from "./helpers.ts";
+import type { Report } from "../src/report.ts";
+import { wrong } from "../src/reporters.ts";
+import { manyTlds, database, iana, MemoryBucket, report, unreadReport } from "./helpers.ts";
 
 // Made-up registries: algorithms 5, 8, 13, 18, 19 and 253 are to be accepted, and
 // digest types 2 and 4: not 253 and 254, which are for private use.
@@ -93,19 +94,17 @@ async function make(options: { empty?: boolean; unread?: boolean;
 		description: "Reserved for Private Use" }) }, 2);
 	if (options.unread)
 		return made;
-	const only = (zone: string, pairs: string, changes = {}) =>
-	    report(zone, changes).replace(/(pair.*\n)+/, pairs);
 	let offers = NO_OFFERS;
-	for (const [day, zones, text] of [
-	    [DAYS[0], ["com", "museum", "org"], only("com", "pair\t13\t2\t2000\n" +
-		"pair\t8\t2\t7\n") + only("museum", "pair\t13\t2\t1\n") +
-		only("org", "", { gzip: "1" })],
-	    [DAYS[1], ["com", "org"], only("com", "pair\t13\t2\t2100\n" +
-		"pair\t18\t2\t1\npair\t1\t1\t3\n") +
-		only("org", "", { gzip: "1" })]] as [string, string[], string][]) {
+	for (const [day, zones, reports] of [
+	    [DAYS[0], ["com", "museum", "org"],
+		[report("com", { pairs: "13/2=2000 8/2=7" }),
+		report("museum", { pairs: "13/2=1" }), unreadReport("org")]],
+	    [DAYS[1], ["com", "org"],
+		[report("com", { pairs: "13/2=2100 18/2=1 1/1=3" }),
+		unreadReport("org")]]] as [string, string[], Report[]][]) {
 		offers = update(offers, day, zones).offers;
 		await store.offered(day, 1, offers);
-		await store.readings(day, parseResults(text).reports);
+		await store.readings(day, reports);
 	}
 	return made;
 }
@@ -200,8 +199,8 @@ test("what the draft would deny is there, marked, where it is seen",
 	assert.match(rowOf(table, ">museum<"), /(<td class="denied"><b>not observed<\/b>){4}<\/tr>/);
 	assert.match(rowOf(table, ">org<"), /<td class="denied"><span class="gap"/);
 	// An accepted algorithm with a denied digest type is denied too.
-	await store.readings("2026-12-27", parseResults(report("museum", {})
-	    .replace(/(pair.*\n)+/, "pair\t13\t1\t5\n")).reports);
+	await store.readings("2026-12-27", [report("museum",
+	    { pairs: "13/1=5" })]);
 	assert.match(row(await get("/"), 13), /class="cell denied s4"/);
 	assert.match(await get("/ds/algorithm/1"), /would have registries deny it/);
 });
@@ -228,9 +227,9 @@ test("each pair has a page, with where it is seen and the proofs", async () => {
 	await store.proofs([proof(at), { ...proof(at), tld: "." },
 	    { ...proof(at), tld: "museum", digestType: 4 }]);
 	// The root zone has the pair too, and is not a TLD. BIG has the most.
-	await store.readings("2026-12-27", parseResults([".", "big"].map((z) =>
-	    report(z, { delegations: "9000" }).replace(/(pair.*\n)+/,
-		`pair\t13\t2\t${z === "big" ? 5000 : 3}\n`)).join("")).reports);
+	await store.readings("2026-12-27", [".", "big"].map((z) =>
+	    report(z, { delegations: 9000,
+		pairs: `13/2=${z === "big" ? 5000 : 3}` })));
 	const front = await get("/");
 	// A cell leads to its pair, and a heading to its value.
 	assert.match(front, /<a class="cell [^"]*" href="\/ds\/pair\/13-2"/);
@@ -311,12 +310,10 @@ async function listed(get: (path: string) => Promise<string>, path: string) {
 test("the table of TLDs is sorted by any heading, either way", async () => {
 	const { get, ask, store } = await make();
 	const some = (zone: string, delegations: number, pairs: string) =>
-	    report(zone, { delegations: String(delegations) })
-	    .replace(/(pair.*\n)+/, pairs);
-	await store.readings("2026-12-27", parseResults(
-	    some("big", 1234567, "pair\t8\t2\t5\n") +
-	    some("aa", 40, "pair\t13\t2\t5\n") +
-	    some("zz", 30, "pair\t13\t1\t5\npair\t1\t2\t5\n")).reports);
+	    report(zone, { delegations, pairs });
+	await store.readings("2026-12-27", [
+	    some("big", 1234567, "8/2=5"), some("aa", 40, "13/2=5"),
+	    some("zz", 30, "13/1=5 1/2=5")]);
 	const order = async (sort: string) =>
 	    (await listed(get, `/?by=${sort}`)).tlds.join(" ");
 	const largest = "big aa zz com museum org";
@@ -452,7 +449,7 @@ test("what a registry's software does marks nothing", async () => {
 test("IANA's words are the root zone's registry's", async () => {
 	const { get, store } = await make({ statements: [
 	    { ...says(".", [13, 19], [5]), tlds: [".", "int"] }] });
-	await store.readings("2026-12-27", parseResults(report(".")).reports);
+	await store.readings("2026-12-27", [report(".")]);
 	assert.match(await get("/ds/root"), /What the registry says/);
 	assert.match(await get("/ds/root.txt"), /What the registry says/);
 	assert.match(rowOf(await get("/"), "Root zone"),
@@ -472,7 +469,7 @@ test("the table can be cut down to some of the TLDs", async () => {
 	const { get, store } = await make({ statements });
 	await store.everyTld("2026-12-27", manyTlds("com", "nl", "org", "arpa",
 	    "co", "xn--p1ai", "xn--ses554g"));
-	await store.readings("2026-12-27", parseResults(report(".")).reports);
+	await store.readings("2026-12-27", [report(".")]);
 	const show = async (query: string) => {
 		const { table, tlds } = await listed(get, `/?by=tld&${query}`);
 		return [...(rowOf(table, "Root zone") === "" ? [] : ["."]),
@@ -583,8 +580,8 @@ test("the table of TLDs comes a page at a time", async () => {
 	const { get, store } = await make();
 	const more = Array.from({ length: 57 }, (_, i) =>
 	    `t${String(i).padStart(2, "0")}`);
-	await store.readings("2026-12-27", parseResults(more.map((z) =>
-	    report(z)).join("")).reports);
+	await store.readings("2026-12-27", more.map((z) =>
+	    report(z)));
 	// Those 57, COM, MUSEUM and ORG.
 	const all: string[] = [];
 	for (const [page, words] of [[1, "1 to 25"], [2, "26 to 50"],
@@ -684,11 +681,9 @@ test("zones we transfer have pages, and the root zone is not a TLD",
     async () => {
 	const { get, ask, store } = await make();
 	const before = await get("/");
-	const axfr = (zone: string) => report(zone, { kdig: "0",
-	    ...(zone === "." ? { delegations: "1435" } : {}) })
-	    .replace(/(curl|gzip)\t0\n/g, "");
-	await store.readings("2026-12-27", parseResults(axfr(".") +
-	    axfr("se")).reports);
+	const axfr = (zone: string) => report(zone,
+	    zone === "." ? { delegations: 1435 } : {}, "axfr");
+	await store.readings("2026-12-27", [axfr("."), axfr("se")]);
 	const se = await get("/ds/tld/se");
 	assert.match(se, /We read it by a zone transfer, which <a href="https:[^"]+">the Swedish Internet Foundation<\/a> offers, under CC BY 4\.0\./);
 	assert.doesNotMatch(se, /CZDS has not/);
@@ -747,7 +742,7 @@ test("zones we transfer have pages, and the root zone is not a TLD",
 	assert.equal((await ask("/ds/proof/root/13-2")).status, 404);
 
 	// Were CZDS to offer it one day, it would be read from there.
-	await store.readings("2026-12-28", parseResults(report("se")).reports);
+	await store.readings("2026-12-28", [report("se")]);
 	assert.doesNotMatch(await get("/ds/tld/se"), /zone transfer, which/);
 });
 
@@ -776,7 +771,8 @@ test("words that are not ours are escaped, and there is no JavaScript",
     async () => {
 	const { get, ask } = await make();
 	for (const path of ["/", "/?by=-d2", "/ds/tld/com", "/ds/algorithm/13",
-	    "/ds/digest/2", "/method", "/ds/tld/nl", "/nowhere"]) {
+	    "/ds/digest/2", "/method", "/contribute", "/ds/tld/nl",
+	    "/nowhere"]) {
 		const page = await ask(path);
 		const policy = page.headers.get("Content-Security-Policy")!;
 		assert.match(policy, /^default-src 'none'/);
@@ -891,8 +887,8 @@ test("the newest reading of each TLD is kept, and the old ones make it too",
     async () => {
 	const { db, store } = await make();
 	// COM fails on the third day, and ORG is read at last.
-	await store.readings("2026-12-28", parseResults(report("com",
-	    { gzip: "1" }) + report("org")).reports);
+	await store.readings("2026-12-28", [unreadReport("com"),
+	    report("org")]);
 	const all = () => JSON.stringify(
 	    db.prepare("SELECT * FROM tlds ORDER BY tld").all());
 	const kept = all();
@@ -913,10 +909,14 @@ test("a page is loaded again when it should have something new", async () => {
 		    await get(path, at(time, day)));
 		return m === null ? null : Number(m[1]);
 	};
-	const read = (zone: string, minutes: number, day: number) =>
-	    store.readings(`2026-12-${day}`, parseResults(report(zone, {
-		started: String(at("07:17:00", day) / 1000 + 60),
-		seconds: String(60 * minutes - 60) })).reports);
+	const read = (zone: string, minutes: number, day: number) => {
+		const from = at("07:18:00", day);
+		const iso = (ms: number) => new Date(ms).toISOString()
+		    .replace(".000", "");
+		return store.readings(`2026-12-${day}`, [report(zone, {
+		    started: iso(from),
+		    finished: iso(from + 60_000 * (minutes - 1)) })]);
+	};
 	const soonest = 305;
 	const minutes = (n: number) => 60 * n;
 
@@ -1042,4 +1042,55 @@ test("a page kept in the cache is the one asked for", async () => {
 		    ["ascending", "descending"] : ["descending", "ascending"];
 		assert.deepEqual(ways, [a, b, a], id);
 	}
+});
+
+test("what a registry counts itself is shown as its own", async () => {
+	const { get, store } = await make();
+	await store.readings("2026-12-27", [report("nl", {}, "registry"),
+	    report("com.nl", { pairs: "15/2=9" }, "registry")]);
+	assert.match(await get("/ds/tld/nl"),
+	    /Its registry counts these itself, and last told us on 27 December 2026\./);
+	assert.match(await get("/ds/tld/nl.txt"), /Its registry counts these itself/);
+	assert.equal(JSON.parse(await get("/ds/tld/nl.json")).source, "registry");
+	assert.doesNotMatch(await get("/ds/tld/com"), /counts these itself/);
+	// A zone below a TLD is kept, and not shown yet.
+	for (const path of ["/", "/ds.txt", "/ds.json", "/ds/algorithm/15"])
+		assert.doesNotMatch(await get(path), /com\.nl/);
+	assert.match(await get("/ds/algorithm/15.txt"), /not observed/i);
+});
+
+test("a registry can read how to contribute", async () => {
+	const { get, ask, store } = await make();
+	await store.everyTld("2026-12-27", manyTlds("nl"));
+	const page = await get("/contribute");
+	for (const { title } of CONTRIBUTE)
+		assert.ok(page.includes(`<h2>${title}</h2>`), title);
+	const links = [...page.matchAll(/<a href="(https:[^"]+)">([^<]+)</g)]
+	    .map((m) => [m[1], m[2]]);
+	assert.ok(links.some(([to, words]) => to === "https://github.com/" +
+	    "strandkip/matuku/blob/main/container/ds-report.py" &&
+	    words === "ds-report.py"));
+	assert.ok(links.some(([to, words]) => to === "https://czds.icann.org" &&
+	    words === "czds.icann.org"));
+	assert.match(page, /<pre>below=&#39;com\.example edu\.example/);
+	// It names the files that are there.
+	for (const file of ["container/ds-report.py", "reporters.json"]) {
+		assert.ok(page.includes(`/blob/main/${file}`), file);
+		assert.ok(existsSync(file), file);
+	}
+	// Its example of an entry is one that we could use, with a real hash.
+	const entry = CONTRIBUTE.flatMap((c) => c.parts).find((p) =>
+	    typeof p !== "string" && p.code.startsWith("{")) as { code: string };
+	assert.equal(wrong({ ...JSON.parse(entry.code), sha256: "0a".repeat(32) }),
+	    null);
+
+	const text = await get("/contribute.txt");
+	assert.match(text, /^    for zone in example \$below$/m);
+	assert.doesNotMatch(text.replace(/^ .*$/gm, "").replace(/\S{60,}/g, ""),
+	    /.{80}/);
+	assert.equal((await ask("/contribute.json")).status, 404);
+	assert.match(await get("/ds/tld/nl"),
+	    /<a class="button" href="\/contribute">How to contribute</);
+	assert.match(await get("/ds/tld/nl.txt"), /org\/contribute\.txt$/m);
+	assert.match(await get("/"), /<a href="\/contribute">/);
 });

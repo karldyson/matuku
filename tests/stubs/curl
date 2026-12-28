@@ -26,7 +26,7 @@
 
 cat >"$SERVE/config"
 printf '%s\n' "$*" >>"$SERVE/args"
-[ -z "${TOKEN:-}" ] || echo leaked >"$SERVE/leaked"
+[ -z "${TOKEN:-}${REPORT_TOKEN:-}" ] || echo leaked >"$SERVE/leaked"
 
 for url
 do
@@ -45,6 +45,5 @@ else
 fi
 [ ! -f "$SERVE/$name.exit" ] || status=$(cat "$SERVE/$name.exit")
 
-printf 'http\t%s\nfetched\t123\nseconds\t1.5\n' "$code" >&2
-printf 'modified\tFri, 25 Dec 2026 00:10:00 GMT\r\n' >&2
+printf '%s' "$code" >&2
 exit "$status"

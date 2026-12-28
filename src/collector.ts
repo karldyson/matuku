@@ -20,14 +20,16 @@
  */
 
 /*
- * The Durable Object that starts the Container, reads its results each
- * minute, and stops it. There is one, named "czds". What it does is in
+ * The Durable Object that starts the Container, takes in its reports and
+ * registries', and stops it. There is one, named "czds". What it does is in
  * src/run.ts; this is the part that only runs at Cloudflare, so the
  * tests do not load it.
  */
 
 import { DurableObject } from "cloudflare:workers";
-import { hour, minute, type State, type World } from "./run.ts";
+import type { Answer } from "./receive.ts";
+import type { Report } from "./report.ts";
+import { hour, minute, receive, type State, type World } from "./run.ts";
 import { workersTransport } from "./dns/net.ts";
 import { CloudStore } from "./store.ts";
 
@@ -35,6 +37,7 @@ export interface Env {
 	COLLECTOR: DurableObjectNamespace<Collector>;
 	DB: D1Database;
 	BUCKET: R2Bucket;
+	REPORTS: RateLimit;
 	// Secrets, entered in the dashboard: docs/setup.md.
 	CZDS_USERNAME?: string;
 	CZDS_PASSWORD?: string;
@@ -46,6 +49,8 @@ export interface Env {
 const INACTIVE = 10 * 60_000;
 
 export class Collector extends DurableObject<Env> {
+	unproved: Report[] = [];
+
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
 		// A new object, after a deploy say, has to set this again.
@@ -61,6 +66,10 @@ export class Collector extends DurableObject<Env> {
 
 	override async alarm(): Promise<void> {
 		await minute(this.world());
+	}
+
+	async report(hash: string, body: string): Promise<Answer> {
+		return await receive(this.world(), hash, body);
 	}
 
 	private world(): World {
@@ -82,6 +91,7 @@ export class Collector extends DurableObject<Env> {
 			save: (state) => storage.put("collection", state),
 			store: new CloudStore(this.env.DB, this.env.BUCKET),
 			dns: workersTransport,
+			unproved: this.unproved,
 			wake: (after) => storage.setAlarm(Date.now() + after),
 			log: (message, details) =>
 			    console.log({ message, ...details }),
@@ -96,17 +106,6 @@ export class Collector extends DurableObject<Env> {
 					});
 					await container.setInactivityTimeout(
 					    INACTIVE);
-				},
-				results: async (after) => {
-					const process = await container.exec(
-					    ["/usr/local/libexec/matuku/results",
-						String(after)],
-					    { signal: AbortSignal.timeout(30_000) });
-					const output = await process.output();
-					if (output.exitCode !== 0)
-						throw new Error("results failed");
-					return new TextDecoder().decode(
-					    output.stdout);
 				},
 				stop: () => container.destroy(),
 			},

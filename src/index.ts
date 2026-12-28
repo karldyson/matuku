@@ -20,17 +20,26 @@
  */
 
 /*
- * The Worker. Its cron collects the zones' totals each day, and the rest is
- * the site.
+ * The Worker. Its cron collects the zones' totals each day, which come
+ * back to /report, and the rest is the site.
  */
 
 import { answerKept } from "./cache.ts";
 import type { Env } from "./collector.ts";
+import { post } from "./receive.ts";
 
 export { Collector } from "./collector.ts";
 
 export default {
 	fetch(request, env, ctx) {
+		const collector = env.COLLECTOR.getByName("czds");
+		if (new URL(request.url).pathname === "/report")
+			return post(request, {
+				allowed: async (key) =>
+				    (await env.REPORTS.limit({ key })).success,
+				report: (hash, body) =>
+				    collector.report(hash, body),
+			});
 		return answerKept(request, env, caches.default,
 		    (p) => ctx.waitUntil(p));
 	},

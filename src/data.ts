@@ -229,8 +229,10 @@ export async function load(db: D1Database, now: number, tld?: string,
 	const asked: string | null = days!.results[0]?.asked ?? null;
 	const root = tld === undefined ? zones.find((t) => t.tld === ROOT) :
 	    undefined;
+	// Nor are zones below a TLD, such as com.example, which registries may
+	// report on. They are kept, and not shown yet (decision 0006).
 	const counted = <T extends { tld: string }>(list: T[]): T[] =>
-	    root === undefined ? list : list.filter((x) => x.tld !== ROOT);
+	    tld !== undefined ? list : list.filter((x) => !x.tld.includes("."));
 	return {
 		registries: new Registries(JSON.parse(parsed.algorithms),
 		    JSON.parse(parsed.digests)),

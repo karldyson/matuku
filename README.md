@@ -27,10 +27,17 @@ trusting this site or CZDS. One name is
 kept for each pair, and changes only when its DS goes.
 
 A Cloudflare Worker keeps the time and holds the CZDS credentials. It
-starts a Container that runs `curl | gzip -dc | awk`, or `kdig | awk`, on
-each zone in turn. No zone is ever written to disk. For each pair, up to eight names
-pass to the Worker to be looked up, and all but the one that proves the
-pair are forgotten.
+starts a Container that runs `curl | gzip -dc`, or `kdig`, on each zone in
+turn, and [ds-report.py](container/ds-report.py) on what that gives. No zone
+is ever written to disk. The script posts a report on each to the site. For
+each pair, up to eight names pass to the Worker to be looked up, and all but
+the one that proves the pair are forgotten.
+
+A registry that does not share its zone can run the same script on it, and
+send us only the totals:
+[tldparams.org/contribute](https://tldparams.org/contribute) says how.
+[reporters.json](reporters.json) lists those that do
+([decision 0007](docs/decisions/0007-one-report-from-every-collector.md)).
 
 The site shows the algorithms and digest types across the TLDs, each TLD
 at a glance, and each proof. It judges what it finds by the rules proposed
@@ -64,8 +71,7 @@ request.
 The Worker's log, which holds only counts, errors and the names of TLDs,
 is kept by Cloudflare for seven days. These are kept for good, since the
 history is what the site is for: the days on which each zone was offered;
-for each zone and day, whether it was read, its totals, and its file's
-size, date and serial; the first proof of each pair in each TLD, and the
+for each zone and day, whether it was read, its totals and its serial; the first proof of each pair in each TLD, and the
 latest; each version of IANA's two registries; and the first and last days
 on which IANA listed each TLD. All of
 it together grows by about 10,000 short rows a day
@@ -74,7 +80,7 @@ it together grows by about 10,000 short rows a day
 ## Building and testing
 
 `make test` runs the tests, which need Node.js 22.13 or later, a POSIX
-shell and awk, and nothing from the network. `npm ci && make check` also
+shell and Python 3, and nothing from the network. `npm ci && make check` also
 checks the types and builds the Worker and the Container's image, which
 needs Docker. [docs/setup.md](docs/setup.md) describes how to deploy it.
 Every push to `main` that passes the tests is deployed.

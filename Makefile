@@ -19,7 +19,7 @@
 # above applies to it too.
 #
 # POSIX make. `make test` needs only Node.js 22.6 or later, a POSIX
-# shell and awk, no packages, so that it runs on OpenBSD as well as
+# shell and Python 3, no packages, so that it runs on OpenBSD as well as
 # Linux. The other targets need `npm ci` first, which installs wrangler
 # and TypeScript; `make build` needs Docker too, for the Container.
 
@@ -60,7 +60,7 @@ art:
 	$(NODE) --experimental-strip-types --no-warnings tools/art.ts
 
 lint:
-	shellcheck -S warning container/collect container/results \
+	shellcheck -S warning container/collect \
 	    tests/run-tests.sh tests/stubs/curl tests/stubs/kdig
 
 # Bundles the Worker and builds the Container's image as a deploy would,

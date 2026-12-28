@@ -12,3 +12,4 @@ and why.
 | [0004](0004-zones-by-transfer.md) | Zones that we transfer | Accepted |
 | [0005](0005-what-registries-say.md) | What registries say they accept | Accepted |
 | [0006](0006-zones-below-a-tld.md) | Zones below a TLD | Accepted |
+| [0007](0007-one-report-from-every-collector.md) | One report, from every collector | Accepted |

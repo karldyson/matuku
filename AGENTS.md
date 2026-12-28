@@ -15,8 +15,11 @@ than the evidence shows.
 ## Layout
 
 - `container/`: the collector. `collect` reads zones one at a time with
-  curl, gzip and `zone.awk`, which counts; `results` prints what is
-  finished. `Dockerfile` makes the image.
+  curl and gzip, or kdig, and `ds-report.py` counts each and posts a report.
+  Registries run `ds-report.py` too (decision 0007), from its address on
+  `main`: do not move it. `Dockerfile` makes the image.
+- `reporters.json`: the registries that report on their own zones, and
+  `src/reporters.ts`, which reads it. `src/receive.ts`: POST /report.
 - `transfers.json`: the zones read by zone transfer, and `src/transfers.ts`,
   which reads it (decision 0004).
 - `statements.json`: what registries say they accept, and
@@ -25,9 +28,10 @@ than the evidence shows.
   `src/below.ts`, which reads it (decision 0006).
 - `src/czds.ts`: CZDS's token and list of zones.
 - `src/offers.ts`: which zones CZDS has offered, and when.
-- `src/report.ts`: reading what `results` prints, and whether a zone was
+- `src/report.ts`: reading and checking a report, and whether its zone was
   read whole.
-- `src/run.ts`: what to do each hour and each minute, with the network,
+- `src/run.ts`: what to do each hour and each minute, and with a report,
+  with the network,
   storage, clock and Container passed in.
 - `src/iana.ts`: IANA's registries, and what the draft would accept and
   deny by them. `src/xml.ts`, from whekau, reads the XML.
@@ -57,7 +61,7 @@ than the evidence shows.
   `src/icons.ts` serves them. They are not under the ISC licence, but
   `LICENCE.artwork`.
 - `test/`: tests of the TypeScript, on plain Node.js. `tests/`: tests of
-  the collector, POSIX sh, TAP, with a stand-ins for curl and kdig.
+  the collector, POSIX sh, TAP, with stand-ins for curl, kdig and the site.
 
 ## Rules learnt so far
 
@@ -137,6 +141,14 @@ than the evidence shows.
   and net.nz are zones of their own, but co.jp is not: its names are in jp,
   as state.mn.us is in us. So far we only leave the records for such zones
   out of their TLD's totals; the rest waits for the first one we can read.
+- Every collector, ours or a registry's, runs the same script and posts the
+  same report (Joe, 28 December 2026, decision 0007). Registries read the
+  script before they run it: keep it short, and Python 3.6 with nothing to
+  install. What it feeds on says that it failed with a line "; failed: WHY".
+- Reports arrive at any time, so in `src/run.ts` read the state and save it
+  with no other wait in between, or one of them is lost.
+- The Container's run is over when it stops by itself, not when every zone has
+  been reported on: a zone with two servers may be reported on twice.
 - "Not observed", never "not supported". We look only for signs that a
   pair is accepted.
 - The format of CZDS's files comes from older registry agreements: one
@@ -144,9 +156,7 @@ than the evidence shows.
   trial (25 December 2026) found museum and com both so, so a zone
   without its second SOA has not been read whole. .gov's failed so on its
   first two days, so a zone that does now says how it ends: the type of its
-  last record, how many SOAs it has and how many lines come after the last.
-  No key that `zone.awk` prints may end in `_soa` but first_soa and last_soa,
-  since `collect` counts those.
+  last record, and how many SOAs it has.
 - The trial's measurements: CZDS offered 1,035 zones. com was 5.3 GB
   compressed and 28.1 GB unpacked, 455 million lines, and took 24
   minutes and 374 seconds of CPU on a `basic` instance: the quarter of a
@@ -197,12 +207,11 @@ than the evidence shows.
 
 ## Build and test
 
-    make test      # Node.js 22.13 or later, sh and awk
+    make test      # Node.js 22.13 or later, sh and Python 3
     make lint      # shellcheck
     npm ci && make check    # types and build too; needs Docker
 
-Run the shell tests under dash, bash --posix and joksh, and with
-`AWK=original-awk`, as well; CI does. When adding tests, break the code
+Run the shell tests under dash, bash --posix and joksh as well; CI does. When adding tests, break the code
 on purpose and check that they notice.
 
 ## Review

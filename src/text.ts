@@ -27,7 +27,7 @@ import { key, type Data, type Pair, type ProofRow, type Sighting, type Tld,
     type Value } from "./data.ts";
 import type { Stored } from "./site.ts";
 import { headed } from "./statements.ts";
-import { atTime, CONTACT, count, DRAFT, fromWhom, invitation, inWords, kindOf,
+import { atTime, CONTACT, CONTRIBUTE, count, DRAFT, fromWhom, invitation, inWords, kindOf,
     KINDS, levels, LICENCE, many, METHOD, noData, offerOf, offerWords, pairName, pairPath, PRIVATE_USE,
     proofPath, readTlds, ruling, said, seenWords,
     SITE, speakOf, tally, whereSaid, whereSeen, why, zoneName, zonePath, zoneState } from "./words.ts";
@@ -129,7 +129,7 @@ export function oneTld(data: Data, t: Tld, proofs: ProofRow[]): string {
 	    wrap(zoneState(t, data.asked).join(" ")) + "\n" +
 	    statements(data) +
 	    (noData(t) ? invitation(t.tld).map((p) => `${wrap(p)}\n`).join("") +
-		`${CONTACT}\n\n` : "") +
+		`How to contribute: ${SITE}/contribute.txt\n${CONTACT}\n\n` : "") +
 	    (offer === null ? "" : `${wrap(offerWords(offer))}${offer.offered}\n\n`) +
 	    (data.sightings.length === 0 ? "Nothing observed.\n" :
 	    table([["ALG", "NAME", "DIGEST", "NAME", "DELEGATIONS", "FIRST",
@@ -192,6 +192,13 @@ export function proof(data: Data, tld: string, p: Pair, first: Stored,
 	    wrap(latest.notice)}\n${shown(latest, "Latest proof")}${
 	    first.at === latest.at ? "" : shown(first, "First proof")
 	    }Every answer: ${SITE}${proofPath(tld, key(p))}/latest.json\n`;
+}
+
+export function contribute(): string {
+	return "How to contribute\n\n" + CONTRIBUTE.map(({ title, parts }) =>
+	    `${title}\n\n${parts.map((p) => typeof p === "string" ? wrap(p) :
+		p.code.replace(/^/gm, "    ") + "\n").join("\n")}`)
+	    .join("\n") + `\nWrite to us: ${CONTACT}\n`;
 }
 
 export function method(): string {

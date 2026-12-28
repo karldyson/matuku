@@ -340,14 +340,17 @@ export async function proveAll(t: Transport, store: Store,
     reports: Report[], log: (message: string,
 	details?: Record<string, unknown>) => void,
     anchors = TRUST_ANCHORS): Promise<void> {
-	const queue = reports.filter((r) => unread(r) === null &&
-	    r.candidates.length > 0);
+	const queue = reports.filter((r) => unread(r) === null)
+	    .map((r) => ({ zone: r.zone, candidates: r.counts!.candidates }))
+	    .filter((r) => r.candidates.length > 0);
+	if (queue.length === 0)
+		return;
 	const end = t.now() + LONGEST;
 	const prover = new Prover(t, anchors);
 	const previous = await store.proven(queue.map((r) => r.zone));
 	// Those with a pair never proved go first, so that if time runs out,
 	// it is not always on the same ones.
-	const unproved = (r: Report) => r.candidates.some((c) =>
+	const unproved = (r: typeof queue[number]) => r.candidates.some((c) =>
 	    !previous.get(r.zone)?.has(`${c.algorithm}/${c.digestType}`));
 	queue.sort((a, b) => Number(unproved(b)) - Number(unproved(a)));
 	const worker = async () => {

@@ -28,7 +28,7 @@
 import type { Registry, Which } from "./iana.ts";
 import type { Offers } from "./offers.ts";
 import type { Proof } from "./proof.ts";
-import { sourceOf, unread, type Report } from "./report.ts";
+import { unread, type Report } from "./report.ts";
 import { ROOT } from "./transfers.ts";
 
 export interface Store {
@@ -96,25 +96,26 @@ export class CloudStore implements Store {
 		if (reports.length === 0)
 			return;
 		const rows = JSON.stringify(reports.map((r) => ({
-			tld: r.zone, why: unread(r), modified: r.modified,
-			source: sourceOf(r),
-			...r.numbers })));
+			tld: r.zone, why: unread(r), source: r.source,
+			started: r.started,
+			seconds: (r.finished - r.started) / 1000,
+			serial: r.counts?.serial, lines: r.counts?.records,
+			odd_lines: r.counts?.unreadable,
+			delegations: r.counts?.delegations,
+			signed: r.counts?.signed })));
 		const pairs = JSON.stringify(reports
 		    .filter((r) => unread(r) === null)
-		    .flatMap((r) => r.pairs.map((p) => ({ tld: r.zone, ...p }))));
+		    .flatMap((r) => r.counts!.pairs.map((p) => ({ tld: r.zone, ...p }))));
 		await this.db.batch([
 			this.db.prepare(`
 				INSERT OR REPLACE INTO readings (tld, day,
-				    started, why, serial, modified, fetched,
-				    bytes, lines, seconds, odd_lines, odd_ds,
-				    delegations, signed, source)
-				SELECT value ->> 'tld', ?,
-				    (value ->> 'started') * 1000,
+				    started, why, serial, lines, seconds,
+				    odd_lines, delegations, signed, source)
+				SELECT value ->> 'tld', ?, value ->> 'started',
 				    value ->> 'why', value ->> 'serial',
-				    value ->> 'modified', value ->> 'fetched',
-				    value ->> 'bytes', value ->> 'lines',
-				    value ->> 'seconds', value ->> 'odd_lines',
-				    value ->> 'odd_ds', value ->> 'delegations',
+				    value ->> 'lines', value ->> 'seconds',
+				    value ->> 'odd_lines',
+				    value ->> 'delegations',
 				    value ->> 'signed', value ->> 'source'
 				FROM json_each(?)`).bind(day, rows),
 			this.db.prepare(`

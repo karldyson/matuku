@@ -151,6 +151,9 @@ async function get(url: URL, site: Site, now: number): Promise<Response> {
 	if (url.pathname === "/ds")
 		return go("/");
 
+	if (path === "/contribute" && form !== "json")
+		return reply(form === "html" ? html.contribute() :
+		    text.contribute(), form);
 	if (path === "/method" && form !== "json")
 		return reply(form === "html" ? html.method() : text.method(),
 		    form);

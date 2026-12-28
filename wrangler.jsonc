@@ -32,6 +32,15 @@
 	],
 	// Each day's totals, and IANA's registries as received (src/store.ts).
 	"r2_buckets": [ { "binding": "BUCKET", "bucket_name": "matuku" } ],
+	// Posts to /report, for each address. The Container's own come from one,
+	// a few a second while it reads small zones.
+	"ratelimits": [
+		{
+			"name": "REPORTS",
+			"namespace_id": "1091",
+			"simple": { "limit": 600, "period": 60 }
+		}
+	],
 	"containers": [
 		{
 			"class_name": "Collector",

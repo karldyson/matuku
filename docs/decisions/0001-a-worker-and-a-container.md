@@ -2,6 +2,8 @@
 
 - **Status:** Accepted (Joe, 25 December 2026)
 - **Recorded:** 25 December 2026
+- **Changed:** decision 0007 has Python count the zones, not awk, and the
+  Container post its reports, so the Worker does not run a command in it.
 
 ## Decision
 

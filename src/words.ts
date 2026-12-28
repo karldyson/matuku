@@ -122,12 +122,73 @@ export const noData = (t: Tld): boolean => t.lastOffered === null &&
 // Joe chose this address for it (25 December 2026).
 export const CONTACT = "jabley@strandkip.nl";
 export const invitation = (tld: string): string[] => [
-    `If you run .${tld}, please help us to fill in this page. A zone ` +
-    "transfer (AXFR) would be ideal, with a TSIG key if you like, so that we " +
-    "can read the zone once a day. We keep only totals and, for each pair of " +
-    "algorithm and digest type, the name of one domain that proves it.",
-    "If you cannot share the zone, we would still like to hear from you: " +
-    "how many delegations have each pair, or which ones you accept."];
+    `If you run .${tld}, please help us to fill in this page. You can let us ` +
+    "read the zone, or count it yourself and send us only the totals."];
+
+// How a registry can contribute: paragraphs, and commands or files to copy.
+export const SCRIPT = `${SOURCE}/blob/main/container/ds-report.py`;
+const RAW = "https://raw.githubusercontent.com/strandkip/matuku/main/" +
+    "container/ds-report.py";
+export type Part = string | { code: string };
+export const CONTRIBUTE: { title: string; parts: Part[] }[] = [
+	{ title: "Three ways", parts: [
+	    "If you run a TLD, you can help us to show which DS algorithms and " +
+	    "digest types it takes. Give us its zone through CZDS, or by a zone " +
+	    "transfer, or count it yourself and send us the totals. The first two " +
+	    "are best, since we can then prove what we show from the DNS. " +
+	    "However we get it, we keep only totals and, for each pair of " +
+	    "algorithm and digest type, one domain that proves it."] },
+	{ title: "1. CZDS", parts: [
+	    "If your zone is in ICANN\u2019s Centralized Zone Data Service, " +
+	    "https://czds.icann.org, please approve our request for it. If you " +
+	    "cannot find one, write to us. We download each zone once a day."] },
+	{ title: "2. A zone transfer (AXFR)", parts: [
+	    "Let us transfer the zone once a day, some time after 07:17 UTC. " +
+	    "Please use a TSIG key and not a list of addresses, since ours " +
+	    "change. Write to us with the names of the servers, and the name and " +
+	    "algorithm of the key. Do not send the secret by e-mail: we will agree " +
+	    "a safe way."] },
+	{ title: "3. Count it yourself", parts: [
+	    `Our script, ${SCRIPT}, counts the DS records in a zone. It needs ` +
+	    "Python 3.6 or later and nothing else, and it is short enough to read " +
+	    "before you run it. We use it ourselves for every zone that we read.",
+	    { code: `curl -O ${RAW}` },
+	    "This prints the totals and sends nothing. Use whichever suits you, a " +
+	    "transfer or a zone file:",
+	    { code: "dig @server example axfr | python3 ds-report.py\n" +
+		"named-compilezone -s full -o - example example.zone |\n" +
+		"    python3 ds-report.py" },
+	    "No domain name is in the output unless you add --names, which gives " +
+	    "one example for each pair. With that, we can look it up and show the " +
+	    "proof. Without it, we say that the totals are yours."] },
+	{ title: "Sending the totals", parts: [
+	    "Make a token. This keeps it in a file called token, and prints its " +
+	    "SHA-256, which is no secret:",
+	    { code: "python3 ds-report.py --new-token token" },
+	    "Send us the SHA-256 and the names of your zones by e-mail, or in a " +
+	    "pull request that adds them to " +
+	    `${SOURCE}/blob/main/reporters.json, which is public:`,
+	    { code: "{\n  \"by\": \"Example Registry\",\n" +
+		"  \"zones\": [\"example\"],\n" +
+		"  \"sha256\": \"the 64 digits that it printed\"\n}" },
+	    "Once we have said yes, run this once a day, from cron for example. It " +
+	    "sends exactly what it prints:",
+	    { code: "dig @server example axfr |\n" +
+		"    python3 ds-report.py --zone example --send token" }] },
+	{ title: "If you have several zones", parts: [
+	    "If names are registered in zones below your TLD too, such as " +
+	    "com.example, edu.example and org.example, list them all beside the " +
+	    "one token, and report on each. --skip leaves your own zones out of " +
+	    "the TLD\u2019s totals, so that only your registrants\u2019 names " +
+	    "are counted:",
+	    { code: "below='com.example edu.example org.example'\n" +
+		"for zone in example $below\ndo\n" +
+		"  dig @server \"$zone\" axfr |\n" +
+		"      python3 ds-report.py --zone \"$zone\" --skip $below " +
+		"--send token\ndone" },
+	    "We keep these from the first day, but the site does not show zones " +
+	    "below a TLD yet."] },
+];
 
 export const KINDS: Record<Statement["kind"], string> = {
     documentation: "Documentation", message: "Message", software: "Manual" };
@@ -180,7 +241,10 @@ export function zoneState(t: Tld, asked: string | null): string[] {
 	else if (t.lastRead === null)
 		said.push("Its zone has not been read yet.");
 	else
-		said.push(`Zone last read on ${inWords(t.lastRead)}.`);
+		said.push(t.source === "registry" ?
+		    "Its registry counts these itself, and last told us on " +
+		    `${inWords(t.lastRead)}.` :
+		    `Zone last read on ${inWords(t.lastRead)}.`);
 	if (t.lastTried !== null && t.why !== null)
 		said.push(`On ${inWords(t.lastTried)} it could not be read.`);
 	if (asked !== null && t.source === "czds" && t.lastOffered !== null &&
@@ -300,7 +364,8 @@ export const SOURCES: Passage = ["Where the data comes from",
     "what it accepts. Most country-code TLDs are " +
     "not in CZDS. Some registries offer their zones by zone transfer, and we " +
     "read those once a day too: each one\u2019s page says so. The root zone is " +
-    "one of them, but it is not counted as a TLD. IANA\u2019s list says " +
+    "one of them, but it is not counted as a TLD. A registry may also count its " +
+    "own zone and send us the totals, and its page says that too. IANA\u2019s list says " +
     "which TLDs there are."];
 
 export const STATED: Passage = ["What a registry says",

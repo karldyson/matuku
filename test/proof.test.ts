@@ -26,6 +26,7 @@ import type { Transport } from "../src/dns/query.ts";
 import { decodeMessage } from "../src/dns/wire.ts";
 import { proveAll, Prover, RESOLVER } from "../src/proof.ts";
 import type { Candidates, Report } from "../src/report.ts";
+import { report } from "./helpers.ts";
 import { CloudStore } from "../src/store.ts";
 import { dsFor, genKey, rd, T, world, Zone, type Key, type Server } from
     "./dns/world.ts";
@@ -215,9 +216,11 @@ test("a name outside the TLD is never asked about", async () => {
 });
 
 const asReport = (zone: string, candidates: Candidates[],
-    numbers: Record<string, number> = {}): Report => ({ zone, candidates,
-	modified: null, last: null, pairs: [], numbers: { curl: 0, gzip: 0, awk: 0,
-	first_soa: 1, last_soa: 1, ...numbers } });
+    soas = 2): Report => {
+	const r = report(zone, { soas });
+	r.counts!.candidates = candidates;
+	return r;
+};
 
 test("the first proof and the latest are kept, and no other name",
     async () => {
@@ -229,7 +232,7 @@ test("the first proof and the latest are kept, and no other name",
 	const run = (...names: string[]) => proveAll(t, store, [
 	    asReport("example", [want(8, 2, ...names),
 		want(7, 1, "secret.example")]),
-	    asReport("cut", [want(8, 2, "one.cut")], { last_soa: 0 })],
+	    asReport("cut", [want(8, 2, "one.cut")], 1)],
 	    (...l) => logs.push(l), anchors);
 	await run("one.example");
 	const first = bucket.objects.get("proofs/example/8-2/first.json");
