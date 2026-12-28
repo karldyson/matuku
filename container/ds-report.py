@@ -59,7 +59,7 @@ class Failed(Exception):
 
 def count(lines, names, skip):
     """Read a zone, one whole record to a line, and return what it holds."""
-    zone = serial = last_type = last_ns = last_ds = None
+    zone = serial = last_type = last_ns = last_ds = shortest = None
     records = unreadable = soas = delegations = signed = 0
     totals, examples = {}, {}
 
@@ -87,7 +87,7 @@ def count(lines, names, skip):
             owner = owner.lower()
             if zone not in (None, owner):
                 raise Failed("there is more than one zone")
-            if zone is None and last_ns == owner:
+            if zone is None and shortest == owner:
                 delegations -= 1  # the zone's own NS records came first
             if serial not in (None, int(rdata.split()[2])):
                 raise Failed("its SOA records have different serial numbers")
@@ -96,7 +96,11 @@ def count(lines, names, skip):
         elif rrtype == "NS" and owner != last_ns:
             last_ns = owner
             name = owner.lower()
-            delegations += name != zone and name not in skip
+            if name != zone and name not in skip:
+                delegations += 1
+                # No name in a zone is shorter than the zone's own.
+                if zone is None and len(name) < len(shortest or name + "."):
+                    shortest = name
         elif rrtype == "DS" and owner.lower() not in skip:
             try:
                 tag, algorithm, digest_type, digest = rdata.split(None, 3)

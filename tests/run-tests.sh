@@ -154,6 +154,23 @@ is "$(pairs | sed -n 2p)" '13/2=2 "dup.example."' \
 is "$(value delegations soas last_type)" '1 1 "NS"' \
     "the zone's own NS records are not a delegation, wherever they are"
 
+{
+  record EXAMPLE. ns a.nic.example.
+  record bare.example. ns ns1.bare.example.
+  record com.example. ns a.nic.example.
+  soa example.
+} | count --skip com.example
+is "$(value delegations)" 1 \
+    'nor are they if others come between them and the SOA record'
+
+{
+  record com.example. ns a.nic.example.
+  soa com.example.
+  record a.com.example. ns ns1.example.net.
+} | count --skip com.example edu.example
+is "$(value delegations)" 1 \
+    "nor are they in a zone that is itself among those to skip"
+
 # dup.example has both of the pairs with algorithm 8.
 for case in cat 'tr [:lower:] [:upper:]'
 do

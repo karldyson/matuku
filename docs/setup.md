@@ -103,7 +103,9 @@ open **Observability** (it may be called **Logs**). In order, expect:
 - `checked in`, with how many zones CZDS offers the account, and which
   have arrived and left;
 - `started the Container`;
-- `could not read a zone`, for each that could not be, and why;
+- `could not read a zone`, each time that one could not be, and why. If the
+  zone has another server, that is asked next, and `finished` counts only
+  zones that none of them gave us;
 - `finished`, with how many zones were read, how many were not, and how many
   minutes it took.
 
