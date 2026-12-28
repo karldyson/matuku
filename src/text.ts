@@ -30,7 +30,7 @@ import { headed } from "./statements.ts";
 import { lastList, partName, problemName, summary, type Status } from "./status.ts";
 import { atTime, CONTACT, CONTRIBUTE, count, DRAFT, fromWhom, invitation, inWords, kindOf,
     KINDS, levels, LICENCE, many, METHOD, noData, offerOf, offerWords, pairName, pairPath, PRIVATE_USE,
-    proofPath, readTlds, ruling, said, seenWords,
+    proofPath, readTlds, ruling, said, seenWords, unmarked,
     SITE, speakOf, tally, whereSaid, whereSeen, why, zoneName, zonePath, zoneState } from "./words.ts";
 
 // Columns lined up, the first to the left and the others too, with no
@@ -197,7 +197,7 @@ export function proof(data: Data, tld: string, p: Pair, first: Stored,
 
 export function contribute(): string {
 	return "How to contribute\n\n" + CONTRIBUTE.map(({ title, parts }) =>
-	    `${title}\n\n${parts.map((p) => typeof p === "string" ? wrap(p) :
+	    `${title}\n\n${parts.map((p) => typeof p === "string" ? wrap(unmarked(p)) :
 		p.code.replace(/^/gm, "    ") + "\n").join("\n")}`)
 	    .join("\n") + `\nWrite to us: ${CONTACT}\n`;
 }

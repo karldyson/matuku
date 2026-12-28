@@ -125,7 +125,8 @@ export const invitation = (tld: string): string[] => [
     `If you run .${tld}, please help us to fill in this page. You can let us ` +
     "read the zone, or count it yourself and send us only the totals."];
 
-// How a registry can contribute: paragraphs, and commands or files to copy.
+// How a registry can contribute: paragraphs, and commands or files to copy. In
+// a paragraph, `this` is code and **this** matters most.
 export const SCRIPT = `${SOURCE}/blob/main/container/ds-report.py`;
 const RAW = "https://raw.githubusercontent.com/strandkip/matuku/main/" +
     "container/ds-report.py";
@@ -158,13 +159,15 @@ export const CONTRIBUTE: { title: string; parts: Part[] }[] = [
 	    { code: "dig @server example axfr | python3 ds-report.py\n" +
 		"named-compilezone -s full -o - example example.zone |\n" +
 		"    python3 ds-report.py" },
-	    "No domain name is in the output unless you add --names, which gives " +
+	    "No domain name is in the output unless you add `--names`, which gives " +
 	    "one example for each pair. With that, we can look it up and show the " +
 	    "proof. Without it, we say that the totals are yours."] },
 	{ title: "Sending the totals", parts: [
-	    "Make a token. This keeps it in a file called token, and prints its " +
-	    "SHA-256, which is no secret:",
+	    "Make a token:",
 	    { code: "python3 ds-report.py --new-token token" },
+	    "**The token is random. It is made on your own machine, and stored " +
+	    "in the file `token` there and nowhere else.** What the script " +
+	    "prints is its SHA-256, which is no secret.",
 	    "Send us the SHA-256 and the names of your zones by e-mail, or in a " +
 	    "pull request that adds them to " +
 	    `${SOURCE}/blob/main/reporters.json, which is public:`,
@@ -172,13 +175,14 @@ export const CONTRIBUTE: { title: string; parts: Part[] }[] = [
 		"  \"zones\": [\"example\"],\n" +
 		"  \"sha256\": \"the 64 digits that it printed\"\n}" },
 	    "Once we have said yes, run this once a day, from cron for example. It " +
-	    "sends exactly what it prints:",
+	    "sends exactly what it prints, with the token, over HTTPS. We check " +
+	    "the token against its SHA-256 and do not store it:",
 	    { code: "dig @server example axfr |\n" +
 		"    python3 ds-report.py --zone example --send token" }] },
 	{ title: "If you have several zones", parts: [
 	    "If names are registered in zones below your TLD too, such as " +
 	    "com.example, edu.example and org.example, list them all beside the " +
-	    "one token, and report on each. --skip leaves your own zones out of " +
+	    "one token, and report on each. `--skip` leaves your own zones out of " +
 	    "the TLD\u2019s totals, so that only your registrants\u2019 names " +
 	    "are counted:",
 	    { code: "below='com.example edu.example org.example'\n" +
@@ -189,6 +193,9 @@ export const CONTRIBUTE: { title: string; parts: Part[] }[] = [
 	    "We keep these from the first day, but the site does not show zones " +
 	    "below a TLD yet."] },
 ];
+
+// The same without the marks, for plain text.
+export const unmarked = (text: string): string => text.replace(/`|\*\*/g, "");
 
 export const KINDS: Record<Statement["kind"], string> = {
     documentation: "Documentation", message: "Message", software: "Manual" };
