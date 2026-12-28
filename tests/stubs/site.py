@@ -49,9 +49,12 @@ class Site(http.server.BaseHTTPRequestHandler):
                 statuses = f.read().split()
             with open("answers", "w") as f:
                 f.write(" ".join(statuses[1:]))
-        self.send_response(int(statuses[0]) if statuses else 200)
+        status = int(statuses[0]) if statuses else 200
+        self.send_response(status)
         self.end_headers()
-        self.wfile.write(b"Thank you.\n")
+        # What it says when it refuses is long, and not all ASCII.
+        self.wfile.write(b"Thank you.\n" if status == 200 else
+                         b"No,\nthanks\xff " + 300 * b"x")
 
     def log_message(self, *args):
         pass
