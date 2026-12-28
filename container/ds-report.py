@@ -174,12 +174,14 @@ def send(report, token):
         try:
             with urllib.request.urlopen(request, timeout=60) as answer:
                 return answer.read().decode().strip()
-        except OSError as error:
-            refused = isinstance(error, urllib.error.HTTPError) and \
-                error.code < 500 and error.code != 429
-            if refused or wait is None:
+        except urllib.error.HTTPError as error:
+            if wait is None or error.code < 500 and error.code != 429:
+                why = " ".join(error.read(200).decode("ascii", "replace").split())
+                raise OSError(f"HTTP {error.code}: {why}")
+        except OSError:
+            if wait is None:
                 raise
-            time.sleep(wait)
+        time.sleep(wait)
 
 
 def new_token(path):

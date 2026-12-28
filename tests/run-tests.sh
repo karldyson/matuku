@@ -304,6 +304,9 @@ is "$? $(posts) $(grep -c 'was not sent' "$tmp/said")" '1 4 1' \
 echo 403 >"$posted/answers"
 send
 is "$? $(posts)" '1 1' 'it is not sent again if the site refuses it'
+is "$(grep '^ds-report: ' "$tmp/said")" \
+    'ds-report: the report was not sent: HTTP 403: No, thanks.' \
+    'what the site said is shown'
 
 # collect, from start to finish.
 
