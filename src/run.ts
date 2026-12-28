@@ -28,8 +28,9 @@
  * Each day begins with IANA's registries, and then a check-in: a new
  * token, and the list of the zones CZDS offers us. Nothing is downloaded
  * without one. Then the Container reads every zone offered, one at a
- * time and once a day, and then those that src/transfers.ts lists, and
- * what it counted is stored as it goes.
+ * time and once a day, and then those that src/transfers.ts lists. It
+ * posts a report on each, as a registry does that counts its own zone, and
+ * receive() stores them all. The Container's token is made for the run.
  */
 
 import { authenticate, CzdsError, offered, USER_AGENT, type Fetch } from
@@ -38,11 +39,14 @@ import { IanaError, parseRegistry, parseTlds, REGISTRIES, TLD_LIST,
     type Which } from "./iana.ts";
 import { dayOf, NO_OFFERS, update, type Offers } from "./offers.ts";
 import { proveAll } from "./proof.ts";
-import { parseResults, unread } from "./report.ts";
+import type { Answer } from "./receive.ts";
+import { parseReport, ReportError, unread, type Report } from "./report.ts";
+import { hashOf, newToken, REPORTERS, type Reporter } from
+    "./reporters.ts";
 import type { Transport } from "./dns/query.ts";
 import type { Store } from "./store.ts";
 import { belowVariable } from "./below.ts";
-import { TRANSFERS, variable, type Transfer } from "./transfers.ts";
+import { ROOT, TRANSFERS, variable, type Transfer } from "./transfers.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -71,11 +75,12 @@ export interface Run {
 	day: string;
 	started: number;
 	zones: string[];
-	// The zones reported on, and how many of them were read whole.
+	// The SHA-256 of the token that the Container reports with.
+	token: string;
+	// The zones reported on, and those of them that were not read whole. One
+	// with several servers may be reported on for each.
 	reported: string[];
-	read: number;
-	// Lines of results already taken in.
-	lines: number;
+	unread: string[];
 }
 
 export interface State {
@@ -106,20 +111,23 @@ export interface World {
 	secret(name: string): string | undefined;
 	// The zones to transfer, but for the tests.
 	transfers?: Transfer[];
+	// The registries that may report, but for the tests.
+	reporters?: Reporter[];
 	fetch: Fetch;
 	now(): number;
 	load(): Promise<State | undefined>;
 	save(state: State): Promise<void>;
 	store: Store;
 	dns: Transport;
+	// Reports whose names are still to be looked up. They are only ever in
+	// memory (decision 0003): if they are lost, there is always tomorrow.
+	unproved: Report[];
 	// Call minute() after this many milliseconds, and not before.
 	wake(after: number): Promise<void>;
 	log(message: string, details?: Record<string, unknown>): void;
 	container: {
 		running(): boolean;
 		start(env: Record<string, string>): Promise<void>;
-		// What it has printed after this many lines.
-		results(after: number): Promise<string>;
 		stop(): Promise<void>;
 	};
 }
@@ -244,9 +252,10 @@ function toTransfer(world: World, wanted: (zone: string) => boolean):
 
 async function start(world: World, state: State, day: string, zones: string[],
     env: Record<string, string>): Promise<void> {
+	const token = newToken();
 	if (zones.length > 0)
 		state.run = { day, started: world.now(), zones,
-		    reported: [], read: 0, lines: 0 };
+		    token: await hashOf(token), reported: [], unread: [] };
 
 	// Saved before the Container starts: were it the other way about, a
 	// failure between the two could download a zone twice in a day.
@@ -254,7 +263,8 @@ async function start(world: World, state: State, day: string, zones: string[],
 	if (state.run === null)
 		return;
 	await world.wake(MINUTE);
-	await world.container.start({ ...env, BELOW: belowVariable() });
+	await world.container.start({ ...env, REPORT_TOKEN: token,
+	    BELOW: belowVariable() });
 	world.log("started the Container", { zones: zones.length });
 }
 
@@ -306,8 +316,84 @@ async function fromIana(world: World, what: string, url: string):
 	return text;
 }
 
-// Called each minute while there is a run, and once after it.
+// Take in a report, sent with the token that has this SHA-256. Reports can
+// come at any time, while the other functions here wait for something, so the
+// state is read and saved with nothing in between.
+export async function receive(world: World, hash: string, body: string):
+    Promise<Answer> {
+	const before = await world.load() ?? NEW_STATE;
+	const run = before.run?.token === hash ? before.run : null;
+	const reporter = (world.reporters ?? REPORTERS)
+	    .find((r) => r.sha256 === hash);
+	if (run === null && reporter === undefined)
+		return { status: 403, words: "We do not know that token." };
+
+	let report: Report;
+	try {
+		report = parseReport(body, "registry");
+	} catch (e) {
+		if (!(e instanceof ReportError))
+			throw e;
+		return { status: 400, words: `We cannot use that: ${e.message}.` };
+	}
+	const { zone } = report;
+	if (!(run?.zones ?? reporter!.zones).includes(zone))
+		return { status: 403, words: "That token is not for this zone." };
+	if (run !== null)
+		report.source = before.transferred?.includes(zone) ? "axfr" :
+		    "czds";
+	const day = run?.day ?? dayOf(world.now());
+	try {
+		await world.store.readings(day, [report]);
+	} catch (e) {
+		world.log("could not store a report", { zone, why: String(e) });
+		return { status: 503, words: "We could not store that. Try again " +
+		    "later." };
+	}
+
+	const why = unread(report);
+	const state = structuredClone(await world.load() ?? NEW_STATE);
+	if (run === null) {
+		// The day's file may have been written already.
+		state.unwritten = [...new Set([...state.unwritten ?? [], day])];
+		await world.save(state);
+		world.log("a registry reported", { zone, why });
+	} else if (state.run?.token === hash) {
+		const others = (list: string[]) => list.filter((z) => z !== zone);
+		state.run.reported = [...others(state.run.reported), zone];
+		state.run.unread = [...others(state.run.unread),
+		    ...(why === null ? [] : [zone])];
+		await world.save(state);
+	}
+	if (run !== null && why !== null)
+		world.log("could not read a zone", { zone, why });
+	// Zones below a TLD wait for a proof with one more link (decision 0006).
+	if (why === null && report.counts!.candidates.length > 0 &&
+	    (zone === ROOT || !zone.includes("."))) {
+		// While there is a run, minute() is called anyway.
+		if (run === null && world.unproved.length === 0)
+			await world.wake(MINUTE);
+		world.unproved.push(report);
+	}
+	return { status: 200, words: why === null || run !== null ? "Thank you." :
+	    `Thank you, but we count that as unread: ${why}.` };
+}
+
+// Called each minute while there is a run, and once after it, and a minute
+// after a registry's report that has names to look up.
 export async function minute(world: World): Promise<void> {
+	if ((await world.load())?.run)
+		await world.wake(MINUTE);
+	// This can take a while, and reports come meanwhile, so the state is read
+	// after it. No proof is worth losing a total for.
+	const running = world.container.running();
+	try {
+		await proveAll(world.dns, world.store, world.unproved.splice(0),
+		    world.log);
+	} catch (e) {
+		world.log("could not prove anything", { why: String(e) });
+	}
+
 	const state = structuredClone(await world.load() ?? NEW_STATE);
 	const run = state.run;
 	if (run === null) {
@@ -316,39 +402,26 @@ export async function minute(world: World): Promise<void> {
 			await stop(world);
 		return;
 	}
-	await world.wake(MINUTE);
-
 	const late = world.now() - run.started >= MAX_RUN;
-	const running = world.container.running();
-	let done = false;
+	// It stops by itself when it has tried every zone.
+	if (running && !late)
+		return;
 
-	if (running) {
-		try {
-			done = await take(world, state, run);
-		} catch (e) {
-			// The Container may be busy or still starting, or the
-			// store may be: ask for the same again in a minute, or
-			// stop below if it has had its time.
-			world.log("could not take in results", { why: String(e) });
-		}
-	}
-
-	if (!running || done || late) {
-		const reported = new Set(run.reported);
-		const missing = run.zones.filter((z) => !reported.has(z));
-		if (missing.length > 0)
-			world.log(late ? "stopped the Container: out of time" :
-			    "the Container stopped early",
-			    { missing: missing.length,
-			    first: missing.slice(0, 10) });
-		state.unwritten = [...state.unwritten ?? [], run.day];
-		await files(world, state);
-		state.run = null;
-	}
+	const missing = run.zones.filter((z) => !run.reported.includes(z));
+	if (missing.length > 0)
+		world.log(late ? "stopped the Container: out of time" :
+		    "the Container stopped early",
+		    { missing: missing.length, first: missing.slice(0, 10) });
+	world.log("finished", { read: run.reported.length - run.unread.length,
+	    unread: run.unread.length,
+	    minutes: Math.round((world.now() - run.started) / MINUTE) });
+	state.unwritten = [...new Set([...state.unwritten ?? [], run.day])];
+	await files(world, state);
+	state.run = null;
 	// Saved before the Container is stopped: were stopping it to fail,
 	// what it read would be forgotten, and downloaded again.
 	await world.save(state);
-	if (running && state.run === null)
+	if (world.container.running())
 		await stop(world);
 }
 
@@ -366,37 +439,6 @@ async function files(world: World, state: State): Promise<void> {
 		}
 	}
 	state.unwritten = left;
-}
-
-// Take in what the Container has printed since the last time, and say
-// whether it has finished. The state changes only once it is all stored.
-async function take(world: World, state: State, run: Run): Promise<boolean> {
-	const results = parseResults(await world.container.results(run.lines));
-	const wanted = new Set(run.zones);
-	const reports = results.reports.filter((r) => wanted.has(r.zone));
-	await world.store.readings(run.day, reports);
-
-	run.lines += results.lines;
-	for (const report of reports) {
-		const why = unread(report);
-		run.reported.push(report.zone);
-		if (why === null)
-			run.read++;
-		else
-			world.log("could not read a zone",
-			    { zone: report.zone, why });
-	}
-	// The names to look up are not kept, so it is now or tomorrow. No
-	// proof is worth losing a total for.
-	try {
-		await proveAll(world.dns, world.store, reports, world.log);
-	} catch (e) {
-		world.log("could not prove anything", { why: String(e) });
-	}
-	if (results.done)
-		world.log("finished", { read: run.read,
-		    unread: run.reported.length - run.read, cpu: results.cpu });
-	return results.done;
 }
 
 // Stop the Container. If that fails, minute() tries again later.

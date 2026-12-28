@@ -19,10 +19,12 @@
  * above applies to it too.
  */
 
+
 /*
- * What the Container's results script prints: for each zone tried, lines
- * of "key<TAB>value" from "zone" to "end", and, once every zone has been
- * tried, "done". container/collect and container/zone.awk write them.
+ * A report on a zone, as container/ds-report.py makes it: JSON, posted to
+ * /report by our own Container and by registries alike. It comes from outside,
+ * so every member is checked. Members that we do not know are ignored, so
+ * that a later version of the script can add to it.
  */
 
 export interface Pair {
@@ -39,119 +41,166 @@ export interface Candidates {
 	names: string[];
 }
 
-export interface Report {
-	zone: string;
-	numbers: Record<string, number>;
-	modified: string | null;
-	// What the last line is, if it is not the zone's SOA: a record's type in
-	// capitals, or "empty", "comment" or "odd". Never what the line says.
-	last: string | null;
+// How a zone was read: by us, from CZDS or by a zone transfer, or by its
+// registry, which told us what it counted.
+export type Source = "czds" | "axfr" | "registry";
+
+// What was counted in a zone.
+export interface Counts {
+	serial: number;
+	records: number;
+	// Lines that were not whole records.
+	unreadable: number;
+	soas: number;
+	// The type of the last record.
+	lastType: string;
+	delegations: number;
+	signed: number;
 	pairs: Pair[];
 	candidates: Candidates[];
 }
 
-export interface Results {
-	reports: Report[];
-	cpu: string | null;
-	done: boolean;
-	// How many lines the whole reports took up.
-	lines: number;
+export interface Report {
+	// A TLD without its final dot, or "." for the root zone.
+	zone: string;
+	source: Source;
+	started: number;
+	finished: number;
+	// Why there are no counts, or null if there are.
+	error: string | null;
+	counts: Counts | null;
 }
 
-const NUMBERS = new Set(["curl", "gzip", "awk", "http", "fetched", "seconds",
-    "kdig",
-    "lines", "bytes", "odd_lines", "odd_ds", "descents", "first_soa", "started",
-    "last_soa", "serial", "delegations", "signed", "soas", "lines_after",
-    "last_serial"]);
-const LAST = /^(empty|comment|odd|[A-Z0-9]{1,16})$/;
+// Why a report was refused, in words for whoever sent it. They never have
+// anything from the report in them.
+export class ReportError extends Error {
+}
 
-export function parseResults(text: string): Results {
-	const results: Results = { reports: [], cpu: null, done: false,
-	    lines: 0 };
-	let report: Report | null = null;
+// No zone can have more pairs than this, whatever its registry accepts.
+const MAX_PAIRS = 65_536;
+export const MAX_NAMES = 8;
 
-	for (const [i, line] of text.split("\n").entries()) {
-		const [key = "", ...values] = line.split("\t");
-		const value = values[0] ?? "";
-		if (key === "zone") {
-			report = { zone: value, numbers: {}, modified: null,
-			    last: null, pairs: [], candidates: [] };
-		} else if (key === "done") {
-			results.done = true;
-		} else if (key === "cpu") {
-			results.cpu = value;
-		} else if (report === null) {
-			continue;
-		} else if (key === "end") {
-			// A report without its end was cut short: leave it.
-			if (value === report.zone)
-				results.reports.push(report);
-			results.lines = i + 1;
-			report = null;
-		} else if (key === "modified") {
-			report.modified = value === "" ? null : value;
-		} else if (key === "last") {
-			report.last = LAST.test(value) ? value : null;
-		} else if (key === "pair") {
-			const [algorithm, digestType, delegations] =
-			    values.map(Number);
-			report.pairs.push({ algorithm: algorithm!,
-			    digestType: digestType!, delegations: delegations! });
-		} else if (key === "names") {
-			const [algorithm, digestType, ...names] = values;
-			report.candidates.push({ algorithm: Number(algorithm),
-			    digestType: Number(digestType), names });
-		} else if (NUMBERS.has(key) && /^\d+(\.\d+)?$/.test(value)) {
-			report.numbers[key] = Number(value);
-		}
+const ZONE = /^(\.|([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\.)+)$/;
+const TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
+const TYPE = /^[A-Z0-9-]{1,16}$/;
+const ERROR = /^[ -~]{1,200}$/;
+const NAME = /^[!-~]{1,1024}$/;
+
+type Members = Record<string, unknown>;
+
+function members(value: unknown, what: string): Members {
+	if (typeof value !== "object" || value === null || Array.isArray(value))
+		throw new ReportError(`${what} is not an object`);
+	return value as Members;
+}
+
+function whole(from: Members, name: string, max = Number.MAX_SAFE_INTEGER):
+    number {
+	const n = from[name];
+	if (typeof n !== "number" || !Number.isInteger(n) || n < 0 || n > max)
+		throw new ReportError(`"${name}" is not a number that it can be`);
+	return n;
+}
+
+function words(from: Members, name: string, pattern: RegExp): string {
+	const s = from[name];
+	if (typeof s !== "string" || !pattern.test(s))
+		throw new ReportError(`"${name}" is not what it should be`);
+	return s;
+}
+
+function time(from: Members, name: string): number {
+	const at = Date.parse(words(from, name, TIME));
+	if (Number.isNaN(at))
+		throw new ReportError(`"${name}" is not a time`);
+	return at;
+}
+
+export function parseReport(text: string, source: Source): Report {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(text);
+	} catch {
+		throw new ReportError("that is not JSON");
 	}
-	for (const r of results.reports)
-		r.pairs.sort((a, b) => a.algorithm - b.algorithm ||
-		    a.digestType - b.digestType);
-	return results;
+	const r = members(parsed, "the report");
+	if (r.version !== 1)
+		throw new ReportError("only version 1 of the report is understood");
+	const zone = words(r, "zone", ZONE);
+	const report: Report = {
+		zone: zone === "." ? zone : zone.slice(0, -1),
+		source, started: time(r, "started"), finished: time(r, "finished"),
+		error: null, counts: null,
+	};
+	if (r.ok === false)
+		return { ...report, error: words(r, "error", ERROR) };
+	if (r.ok !== true)
+		throw new ReportError('"ok" is neither true nor false');
+	return { ...report, counts: {
+		serial: whole(r, "serial", 2 ** 32 - 1),
+		records: whole(r, "records"),
+		unreadable: whole(r, "unreadable"),
+		soas: whole(r, "soas"),
+		lastType: words(r, "last_type", TYPE),
+		delegations: whole(r, "delegations"),
+		signed: whole(r, "signed"),
+		...pairsOf(r, zone),
+	} };
 }
 
-export type Source = "czds" | "axfr";
-
-export const sourceOf = (report: Report): Source =>
-    report.numbers.kdig === undefined ? "czds" : "axfr";
+function pairsOf(r: Members, zone: string):
+    { pairs: Pair[]; candidates: Candidates[] } {
+	if (!Array.isArray(r.ds) || r.ds.length > MAX_PAIRS)
+		throw new ReportError('"ds" is not a list that it can be');
+	const pairs: Pair[] = [];
+	const candidates: Candidates[] = [];
+	const seen = new Set<number>();
+	const under = zone === "." ? "." : `.${zone}`;
+	for (const item of r.ds) {
+		const d = members(item, 'an item of "ds"');
+		const algorithm = whole(d, "algorithm", 255);
+		const digestType = whole(d, "digest_type", 255);
+		const delegations = whole(d, "delegations");
+		if (delegations === 0 || seen.has(algorithm * 256 + digestType))
+			throw new ReportError('"ds" has a pair twice, or one with ' +
+			    "no delegations");
+		seen.add(algorithm * 256 + digestType);
+		pairs.push({ algorithm, digestType, delegations });
+		if (d.examples === undefined)
+			continue;
+		if (!Array.isArray(d.examples) || d.examples.length > MAX_NAMES ||
+		    !d.examples.every((n) => typeof n === "string" &&
+			NAME.test(n) && n.toLowerCase().endsWith(under)))
+			throw new ReportError(`"examples" is not a list of up to ${
+			    MAX_NAMES} names in the zone`);
+		if (d.examples.length > 0)
+			candidates.push({ algorithm, digestType, names: d.examples });
+	}
+	pairs.sort((a, b) => a.algorithm - b.algorithm ||
+	    a.digestType - b.digestType);
+	return { pairs, candidates };
+}
 
 /*
- * Why a zone was not read, or null if it was read whole. Only a zone
- * read whole can show that a pair is not in it. The files end with the
- * SOA again, as museum's and com's did in the trial, and so does a zone
- * transfer (RFC 5936), so one that does not was cut short.
+ * Why a zone was not read, or null if it was read whole. Only a zone read
+ * whole can show that a pair is not in it. CZDS's files end with the SOA
+ * again, as museum's and com's did in the trial, and so does a zone transfer
+ * (RFC 5936), so one that does not was cut short. A registry may well count
+ * its own zone file, which has one SOA, so there we go by what it could not
+ * read.
  */
-export function unread(report: Report): string | null {
-	const n = report.numbers;
-	if (sourceOf(report) === "axfr" && n.kdig !== 0)
-		return `the transfer failed: kdig ${n.kdig}`;
-	if (sourceOf(report) === "czds" && n.curl !== 0)
-		return `the download failed: curl ${n.curl}, HTTP ${n.http}`;
-	if (sourceOf(report) === "czds" && n.gzip !== 0)
-		return `the file did not unpack: gzip ${n.gzip}`;
-	if (n.awk !== 0)
-		return `the file could not be counted: awk ${n.awk}`;
-	if (n.first_soa !== 1)
-		return "the file does not begin with the zone's SOA";
-	if (n.last_soa !== 1)
-		return `the file does not end with the zone's SOA${ending(report)}`;
+export function unread({ error, counts: c, source }: Report): string | null {
+	if (c === null)
+		return error ?? "there is no reason given";
+	if (source === "registry")
+		return c.unreadable === 0 ? null :
+		    `it has ${plural(c.unreadable, "line")} that could not be read`;
+	if (c.soas < 2 || c.lastType !== "SOA")
+		return "the zone does not end with its SOA, but with a record of " +
+		    `type ${c.lastType}: it has ${plural(c.soas, "SOA")} in ${
+		    plural(c.records, "record")}`;
 	return null;
 }
 
-// How a file ends that does not end as it should, with no name from it: what
-// to tell whoever makes it.
-function ending({ last, numbers: n }: Report): string {
-	const plural = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
-	if (last === null || n.lines === 1)
-		return "";
-	if (n.last_serial !== undefined)
-		return `, but with an SOA whose serial is ${n.last_serial
-		    } and not ${n.serial}`;
-	return `, but with ${last === "empty" ? "an empty line" :
-	    last === "comment" ? "a comment" :
-	    last === "odd" ? "a line that is not a whole record" :
-	    `a record of type ${last}`}: it has ${plural(n.soas ?? 0, "SOA")
-	    } in ${plural(n.lines ?? 0, "line")}, the last with ${
-	    plural(n.lines_after ?? 0, "line")} after it`;
-}
+const plural = (k: number, one: string): string =>
+    `${k} ${one}${k === 1 ? "" : "s"}`;

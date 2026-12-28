@@ -19,10 +19,10 @@
 # distribute it for any purpose without restriction. The disclaimer
 # above applies to it too.
 #
-# Tests for the collector, container/collect, results and zone.awk, on
-# made-up zones, with stand-ins for curl and kdig. TAP output.
+# Tests for the collector, container/collect and ds-report.py, on made-up
+# zones, with stand-ins for curl, kdig and the site. TAP output.
 #
-# usage: [SH=shell] [AWK=awk] sh tests/run-tests.sh
+# usage: [SH=shell] [PYTHON=python3] sh tests/run-tests.sh
 
 set -u
 LC_ALL=C
@@ -31,11 +31,11 @@ export LC_ALL
 cd "${0%/*}/.." || exit 2
 top=$(pwd)
 sh=${SH:-sh}
-AWK=${AWK:-awk}
-export AWK
+python=${PYTHON:-python3}
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/matuku.XXXXXXXXXX") || exit 2
-trap 'rm -rf "$tmp"' EXIT
+server=
+trap '[ -z "$server" ] || kill "$server"; rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
 
 n=0
@@ -56,19 +56,27 @@ is()
   fi
 }
 
-# count ZONE: what zone.awk prints for the zone on standard input, with
-# the pairs, which come in any order, sorted.
+# count [OPTION ...]: report on the zone on standard input.
 count()
 {
-  $AWK -v zone="$1" -f container/zone.awk >"$tmp/counted" || echo "awk failed"
-  grep -v -e '^pair' -e '^names' "$tmp/counted"
-  grep '^pair' "$tmp/counted" | sort
+  $python container/ds-report.py "$@" >"$tmp/report" 2>"$tmp/said"
 }
 
-# value KEY: that key's value in the last count.
+# value KEY ...: what the last report has for each.
 value()
 {
-  $AWK -v key="$1" -F '\t' '$1 == key { print $2 }' "$tmp/counted"
+  for key
+  do
+    sed -n "s/^  \"$key\": \(.*[^,]\),*\$/\1/p" "$tmp/report"
+  done | tr '\n' ' ' | sed 's/ $//'
+}
+
+# pairs: those of the last report, as "algorithm/digest type=delegations",
+# each with its examples, if it has any.
+pairs()
+{
+  sed -n -e 's/^    {"algorithm": \([0-9]*\), "digest_type": \([0-9]*\), "delegations": \([0-9]*\)/\1\/\2=\3/' \
+      -e 's/, "examples": \[\(.*\)\]/ \1/' -e '/^[0-9]/s/},*$//p' "$tmp/report"
 }
 
 # record OWNER TYPE RDATA
@@ -107,69 +115,109 @@ zone()
 }
 
 { zone; soa example.; } >"$tmp/example"
-lines=$(wc -l <"$tmp/example" | tr -d ' ')
-bytes=$(wc -c <"$tmp/example" | tr -d ' ')
-is "$(count example <"$tmp/example")" "$(
-  printf 'lines\t%s\nbytes\t%s\nodd_lines\t0\nodd_ds\t0\n' "$lines" "$bytes"
-  printf 'descents\t0\nfirst_soa\t1\nlast_soa\t1\nserial\t2026122500\n'
-  printf 'delegations\t4\nsigned\t3\n'
-  printf 'pair\t13\t2\t2\npair\t13\t4\t1\npair\t8\t2\t1\n'
-)" 'a zone is counted'
+count <"$tmp/example"
+is "$? $(sed 's/T..:..:..Z/T/' "$tmp/report")" "0 {
+  \"version\": 1,
+  \"ok\": true,
+  \"started\": \"$(date -u +%Y-%m-%d)T\",
+  \"finished\": \"$(date -u +%Y-%m-%d)T\",
+  \"zone\": \"example.\",
+  \"serial\": 2026122500,
+  \"records\": 17,
+  \"unreadable\": 0,
+  \"soas\": 2,
+  \"last_type\": \"SOA\",
+  \"delegations\": 4,
+  \"signed\": 3,
+  \"ds\": [
+    {\"algorithm\": 8, \"digest_type\": 2, \"delegations\": 1},
+    {\"algorithm\": 13, \"digest_type\": 2, \"delegations\": 2},
+    {\"algorithm\": 13, \"digest_type\": 4, \"delegations\": 1}
+  ]
+}" 'a zone is counted, and no name in it is printed'
 
-tr '[:lower:]' '[:upper:]' <"$tmp/example" | count example >/dev/null
-is "$(value delegations) $(value signed) $(value first_soa)" '4 3 1' \
-    'a zone in capitals is counted the same'
+tr '[:lower:]' '[:upper:]' <"$tmp/example" | count --names 8
+is "$(value zone delegations signed) $(pairs | tr '\n' ' ')" \
+    '"example." 4 3 8/2=1 "dup.example." 13/2=2 "dup.example.", "two.example." 13/4=1 "one.example." ' \
+    'a zone in capitals is counted the same, with examples if asked'
+
+count --names <"$tmp/example"
+is "$(pairs | sed -n 2p)" '13/2=2 "dup.example."' \
+    'one example is given if no number is'
+
+# As a zone file sorted by a name server may have it.
+{
+  record example. ns a.nic.example.
+  soa example.
+  record a.example. ns ns1.example.net.
+} | count
+is "$(value delegations soas last_type)" '1 1 "NS"' \
+    "the zone's own NS records are not a delegation, wherever they are"
+
+{
+  record EXAMPLE. ns a.nic.example.
+  record bare.example. ns ns1.bare.example.
+  record com.example. ns a.nic.example.
+  soa example.
+} | count --skip com.example
+is "$(value delegations)" 1 \
+    'nor are they if others come between them and the SOA record'
+
+{
+  record com.example. ns a.nic.example.
+  soa com.example.
+  record a.com.example. ns ns1.example.net.
+} | count --skip com.example edu.example
+is "$(value delegations)" 1 \
+    "nor are they in a zone that is itself among those to skip"
 
 # dup.example has both of the pairs with algorithm 8.
 for case in cat 'tr [:lower:] [:upper:]'
 do
-  $case <"$tmp/example" | $AWK -v zone=example \
-      -v below='one.other Dup.Example example one.exampl' -f container/zone.awk \
-      >"$tmp/counted"
-  is "$(value delegations) $(value signed) $(grep -c '^pair.*8	2' "$tmp/counted") $(
-      grep -ci 'dup\.example' "$tmp/counted")" \
-      '3 2 0 0' "a zone below that names are registered in is not counted ($case)"
+  $case <"$tmp/example" | count --names 8 --skip one.other Dup.Example one.exampl
+  is "$(value delegations signed) $(pairs | tr '\n' ' ')" \
+      '3 2 13/2=1 "two.example." 13/4=1 "one.example." ' \
+      "a zone below that names are registered in is not counted ($case)"
 done
 
-zone | count example >/dev/null
-is "$(value first_soa) $(value last_soa)" '1 0' \
-    'a zone with no SOA at the end says so'
-
-{ zone; soa example. | sed s/2026122500/2026122501/; } | count example >/dev/null
-is "$(value last_soa)" 0 'a last SOA with another serial does not count'
-is "$(value last) $(value soas) $(value lines_after) $(value last_serial)" \
-    'SOA 2 0 2026122501' 'and its serial is given'
-
-# How a zone ends, if not with its SOA. The one line that is added:
-# what the last line is said to be.
-while IFS='|' read -r line is
+# What cannot be counted has a reason, and no totals. "|" is a line break.
+while IFS='~' read -r lines reason
 do
-  { zone; soa example.; printf '%b\n' "$line"; } | count example >"$tmp/ending"
-  is "$(value last) $(value soas) $(value lines_after) $(value last_serial)" \
-      "$is 2 1 " "a last line that is $is is said to be"
-  is "$(grep -c 'secret' "$tmp/ending")" 0 'and nothing of it is printed'
+  {
+    zone
+    printf '%s\n' "$lines" | tr '|' '\n'
+  } | count --zone example
+  is "$? $(value ok error zone serial ds)" "1 false \"$reason\" \"example.\"" \
+      "it says that $reason"
 done <<'EOF'
-|empty
-; secret|comment
-secret.example.\t60\tin|odd
-secret.example.\t60\tin\tsecret.\tx|odd
-secret.example.\t60\tin\trrsig\tsoa 13 1 60 1 1 1 example. AAAA|RRSIG
+; Transfer failed.~the zone transfer failed
+;; communications error to 192.0.2.1#53: timed out~the zone transfer failed
+secret.exam|; failed: the download failed: curl 18, HTTP 200~the download failed: curl 18, HTTP 200
+other. 1 IN SOA a. b. 1 1 1 1 1~there is more than one zone
+example. 1 IN SOA a. b. 1 1 1 1 1~its SOA records have different serial numbers
 EOF
 
-{ soa other.; zone; soa other.; } | count example >/dev/null
-is "$(value first_soa) $(value last_soa)" '0 0' \
-    "another zone's SOA does not count"
+: | count
+is "$? $(value ok error zone)" '1 false "there was nothing to read" null' \
+    'there was nothing to read'
+record a.example. ns b. | count
+is "$? $(value error)" '1 "there is no SOA record"' 'there is no SOA record'
+count --zone example.net <"$tmp/example"
+is "$? $(value error)" '1 "this is a different zone"' 'it is a different zone'
+{ cat "$tmp/example"; sleep 3; } | count --zone example --hours 0.0002
+is "$? $(value error)" '1 "it took too long"' 'a zone that stalls is given up'
 
 {
   soa example.
-  echo '; a comment'
+  echo '; a comment about secret.example.'
   echo ''
   echo '$TTL 86400'
-  printf 'short.example.\tin\tns\tns1.example.net.\n'
+  printf 'secret.example.\tin\tns\tns1.example.net.\n'
+  printf 'secret.example.\t60\tin\tns\n'
   soa example.
-} | count example >/dev/null
-is "$(value odd_lines) $(value delegations)" '4 0' \
-    'lines not in the format are counted as odd, and nothing else'
+} | count
+is "$(value records unreadable delegations) $(grep -c secret "$tmp/report")" \
+    '2 3 0 0' 'lines that are not whole records are counted, and not printed'
 
 {
   soa example.
@@ -178,25 +226,11 @@ is "$(value odd_lines) $(value delegations)" '4 0' \
   record c.example. ds '1 8 2'
   record d.example. ds "1 008 02 $digest"
   record e.example. ds "1 8 2 $digest"
-} | count example >"$tmp/odd"
-is "$(value odd_ds) $(value signed) $(grep -c '^pair' "$tmp/odd") $(
-    grep '^pair' "$tmp/odd" | tr '\t' ' ')" '3 2 1 pair 8 2 2' \
+  record f.example. ds '1 8 2 0123 4567'
+  record g.example. ds '1 8 2 nonsense'
+} | count
+is "$(value unreadable signed) $(pairs)" '4 3 8/2=3' \
     'DS records that make no sense are not counted as pairs'
-
-{ soa example.; record b.example. ns n.; record a.example. ns n.; } |
-    count example >/dev/null
-is "$(value descents)" 1 'an owner out of order is noticed'
-
-: | count example >/dev/null
-is "$(value lines) $(value first_soa) $(value delegations) $(value last)" \
-    '0 0 0 ' 'an empty file has nothing in it'
-
-is "$(count example <"$tmp/example" | grep -c 'example')" 0 \
-    'no name is printed but those to look up'
-is "$(grep '^names' "$tmp/counted" | sort | tr '\t' ' ')" \
-    'names 13 2 dup.example. two.example.
-names 13 4 one.example.
-names 8 2 dup.example.' 'each pair has names to look up'
 
 {
   soa example.
@@ -204,28 +238,97 @@ names 8 2 dup.example.' 'each pair has names to look up'
   do
     record "$i.example." ds "1 8 2 $digest"
   done
-} | count example >/dev/null
-is "$(grep '^names' "$tmp/counted" | wc -w | tr -d ' ')" 11 \
-    'and no more than eight'
+} | count --names 8
+is "$(pairs | tr ' ' '\n' | grep -c example)" 8 \
+    'there are no more examples than were asked for'
+
+# Tokens.
+
+count --new-token "$tmp/new"
+is "$? $(cat "$tmp/report")" "0 sha256 $($python -c '
+import hashlib, sys
+print(hashlib.sha256(open(sys.argv[1]).read().strip().encode()).hexdigest())
+' "$tmp/new")" 'a new token is made, and only its hash printed'
+is "$(tr -d 'A-Za-z0-9_\n-' <"$tmp/new" | wc -c | tr -d ' ') $(
+    wc -c <"$tmp/new" | tr -d ' ') $(ls -l "$tmp/new" | cut -c 1-10)" \
+    '0 44 -rw-------' 'only its owner can read it'
+cp "$tmp/new" "$tmp/kept"
+count --new-token "$tmp/new"
+is "$? $(cmp "$tmp/new" "$tmp/kept")" '1 ' 'a token is never written over'
+count --send "$tmp/new" <"$tmp/example"
+is "$?" 2 '--send needs --zone'
+
+# The site, and a copy of the script that sends to it and does not wait long.
+
+posted=$tmp/posted
+mkdir "$posted"
+$python tests/stubs/site.py "$posted" &
+server=$!
+i=0
+until [ -s "$posted/port" ] || [ "$i" -eq 50 ]
+do
+  sleep 0.1
+  i=$((i + 1))
+done
+sed -e "s,https://tldparams.org,http://127.0.0.1:$(cat "$posted/port")," \
+    -e 's/^WAITS = [^#]*/WAITS = 0, 0, 0/' container/ds-report.py >"$tmp/ds-report.py"
+no_proxy=127.0.0.1
+export no_proxy
+
+# posts: how many there have been, which are then forgotten.
+posts()
+{
+  find "$posted" -name '*.auth' | wc -l | tr -d ' '
+  rm -f "${posted:?}"/[0-9]*
+}
+
+# send: report on the example, and send it.
+send()
+{
+  $python "$tmp/ds-report.py" --zone EXAMPLE --send "$tmp/new" \
+      <"$tmp/example" >"$tmp/report" 2>"$tmp/said"
+}
+
+send
+is "$? $(cat "$tmp/said")" '0 Thank you.' 'a report is sent'
+is "$(cat "$posted/1.auth") $(cmp "$posted/1" "$tmp/report")" \
+    "Bearer $(cat "$tmp/new") " 'and what is sent is what is printed'
+posts >/dev/null
+echo '503 503' >"$posted/answers"
+send
+is "$? $(posts)" '0 3' 'it is sent again if the site cannot take it'
+echo '503 503 503 503' >"$posted/answers"
+send
+is "$? $(posts) $(grep -c 'was not sent' "$tmp/said")" '1 4 1' \
+    'but not for ever'
+echo 403 >"$posted/answers"
+send
+is "$? $(posts)" '1 1' 'it is not sent again if the site refuses it'
 
 # collect, from start to finish.
 
 SERVE=$tmp/serve
 MATUKU_OUT=$tmp/out
-MATUKU_IDLE=0
-export SERVE MATUKU_OUT MATUKU_IDLE
+MATUKU_REPORT=$tmp/ds-report.py
+export SERVE MATUKU_OUT MATUKU_REPORT
 mkdir "$SERVE" "$MATUKU_OUT"
+secret=$(cat "$tmp/new")
 
 gzip -c <"$tmp/example" >"$SERVE/example.zone.gz"
 gzip -c <"$tmp/example" | dd bs=100 count=1 2>/dev/null >"$SERVE/cut.zone.gz"
 cp "$SERVE/example.zone.gz" "$SERVE/dropped.zone.gz"
 echo 18 >"$SERVE/dropped.zone.exit"
 
-is "$($sh container/results)" '' 'there are no results before the first'
+# result NUMBER KEY ...: from that post.
+result()
+{
+  cp "$posted/$1" "$tmp/report" 2>/dev/null || : >"$tmp/report"
+  shift
+  value "$@"
+}
 
 base=https://czds.example/czds/downloads
-before=$(date +%s)
-PATH=$top/tests/stubs:$PATH TOKEN=abc.DEF-123 \
+PATH=$top/tests/stubs:$PATH TOKEN=abc.DEF-123 REPORT_TOKEN=$secret \
     ZONES_0="example=$base/example.zone missing=$base/missing.zone" \
     ZONES_1="cut=$base/cut.zone ../evil=$base/example.zone" \
     ZONES_2="dropped=$base/dropped.zone" \
@@ -233,73 +336,51 @@ PATH=$top/tests/stubs:$PATH TOKEN=abc.DEF-123 \
 is "$?" 0 'collect succeeds'
 is "$(cat "$tmp/errors")" 'collect: a zone name that is not a TLD' \
     'a zone name that is not a TLD is refused'
-
-$sh container/results >"$tmp/results"
-is "$(tail -n 1 "$tmp/results")" 'done' 'the results end with done'
-is "$(grep -c '^cpu	[0-9].*m.*s [0-9].*s$' "$tmp/results")" 1 \
-    'the results say how much CPU was used'
-is "$(grep '^end' "$tmp/results" | cut -f 2 | sort | tr '\n' ' ')" \
-    'cut dropped example missing ' 'every zone has a whole result'
-
-# result ZONE KEY
-result()
-{
-  $AWK -F '\t' -v zone="$1" -v key="$2" '
-    $1 == "zone" { on = $2 == zone }
-    on && $1 == key { print $2 }' "$tmp/results"
-}
-
-is "$(result example curl) $(result example gzip) $(result example awk) $(
-    result example http) $(result example delegations)" '0 0 0 200 4' \
-    'a zone read whole says so'
-after=$(date +%s)
-is "$(expr "$(result example started)" '>=' "$before") $(
-    expr "$(result dropped started)" '<=' "$after")" '1 1' \
-    'a result says when its download began'
-whole=$(($(grep -n '^end	missing' "$tmp/results" | cut -d : -f 1)))
-is "$($sh container/results "$whole")" \
-    "$(tail -n +$((whole + 1)) "$tmp/results")" \
-    'results already taken in are left out'
-is "$(result example modified)" 'Fri, 25 Dec 2026 00:10:00 GMT' \
-    "the file's date is kept, without its carriage return"
-is "$(result missing curl) $(result missing http)" '22 404' \
+is "$(result 1 zone ok delegations) $(cp "$posted/1" "$tmp/report"
+    pairs | sed -n 1p)" '"example." true 4 8/2=1 "dup.example."' \
+    'a zone read whole is reported on, with names to look up'
+is "$(result 2 zone error)" \
+    '"missing." "the download failed: curl 22, HTTP 404"' \
     'a zone that cannot be had says why'
-is "$(result missing gzip | sed 's/^[1-9][0-9]*$/bad/')" bad \
-    'nothing is not a gzip file'
-is "$(result cut curl) $(result cut gzip | sed 's/^[1-9][0-9]*$/bad/')" \
-    '0 bad' 'a gzip file cut short is noticed'
-is "$(result dropped curl) $(result dropped gzip)" '18 0' \
+is "$(result 3 zone error | sed 's/[1-9][0-9]*"/bad"/')" \
+    '"cut." "the file did not unpack: gzip bad"' \
+    'a gzip file cut short is noticed'
+is "$(result 4 zone error)" \
+    '"dropped." "the download failed: curl 18, HTTP 200"' \
     'a transfer that failed is noticed even if its bytes unpack'
+is "$(cat "$posted/1.auth")" "Bearer $secret" "the run's token is used"
+is "$(posts)" 4 'and every zone is reported on once'
 
 is "$(cat "$SERVE/config")" 'header = "Authorization: Bearer abc.DEF-123"' \
     'the token reaches curl on standard input'
-is "$(grep -c abc.DEF-123 "$SERVE/args"; cat "$SERVE/leaked" 2>/dev/null)" 0 \
-    'the token is not in arguments or the environment'
-is "$(ls "$MATUKU_OUT" | tr '\n' ' ')" \
-    'done results ' \
-    'nothing else is left behind'
-is "$(cat "$MATUKU_OUT"/* | grep -v '^names' | grep -c 'example\.')" 0 \
-    'no name is written but those to look up'
+is "$(grep -c -e abc.DEF-123 -e "$secret" "$SERVE/args"
+    cat "$SERVE/leaked" 2>/dev/null)" 0 \
+    'no token is in arguments or the environment'
+is "$(ls "$MATUKU_OUT")" '' 'nothing is left behind'
 
-PATH=$top/tests/stubs:$PATH TOKEN='abc"
+PATH=$top/tests/stubs:$PATH REPORT_TOKEN=$secret TOKEN='abc"
 url = "x' ZONES_0="example=$base/example.zone" \
     $sh container/collect 2>"$tmp/errors"
 is "$? $(cat "$tmp/errors")" '1 collect: the token has characters no token has' \
     'a token that could change what curl does is refused'
 
-PATH=$top/tests/stubs:$PATH ZONES_0="example=$base/example.zone" \
-    $sh container/collect 2>"$tmp/errors"
+PATH=$top/tests/stubs:$PATH REPORT_TOKEN=$secret \
+    ZONES_0="example=$base/example.zone" $sh container/collect 2>"$tmp/errors"
 is "$? $(cat "$tmp/errors")" '1 collect: no token for the zones from CZDS' \
     'zones from CZDS need a token'
+
+PATH=$top/tests/stubs:$PATH TOKEN=abc ZONES_0="example=$base/example.zone" \
+    $sh container/collect 2>"$tmp/errors"
+is "$? $(cat "$tmp/errors") $(posts)" '1 collect: no token to report with 0' \
+    'nothing is read that could not be reported'
 
 # Zone transfers.
 
 { zone; soa example.; } >"$SERVE/example@192.0.2.2"
-cp "$SERVE/example@192.0.2.2" "$SERVE/broken@192.0.2.1"
 soa short. >"$SERVE/short@192.0.2.1"
 record one.short. ns ns1.example.net. >>"$SERVE/short@192.0.2.1"
 { cat "$SERVE/short@192.0.2.1"; soa short.; } >"$SERVE/short@192.0.2.2"
-zone >"$SERVE/broken@192.0.2.1"
+zone | sed 's/example\./broken./g' >"$SERVE/broken@192.0.2.1"
 echo 1 >"$SERVE/broken@192.0.2.1.exit"
 { soa ch.; record one.ch. ns ns1.example.net.; soa ch.; } >"$SERVE/ch@192.0.2.1"
 {
@@ -310,43 +391,45 @@ echo 1 >"$SERVE/broken@192.0.2.1.exit"
   soa .
 } >"$SERVE/.@192.0.2.1"
 
-PATH=$top/tests/stubs:$PATH TRANSFERS='.|192.0.2.1| ch|192.0.2.1|' \
-    $sh container/collect 2>"$tmp/errors"
-is "$? $(cat "$tmp/errors")" '0 ' 'transfers alone need no token'
-$sh container/results >"$tmp/results"
-is "$(grep '^end' "$tmp/results") $(result . kdig) $(tail -n 1 "$tmp/results")" \
-    "$(printf 'end\t.\nend\tch 0 done')" 'transfers alone are read'
-is "$(result ch kdig) $(result ch delegations)" '0 1' \
-    'ch is a zone, not the class CHAOS'
+PATH=$top/tests/stubs:$PATH REPORT_TOKEN=$secret \
+    TRANSFERS='.|192.0.2.1| ch|192.0.2.1|' $sh container/collect 2>"$tmp/errors"
+is "$? $(cat "$tmp/errors")" '0 ' 'transfers alone need no token from CZDS'
+is "$(result 1 zone delegations signed soas)" '"." 1 1 2' \
+    'the root zone is read, and is not its own delegation'
+is "$(result 2 zone delegations)" '"ch." 1' 'ch is a zone, not the class CHAOS'
+posts >/dev/null
 
 PATH=$top/tests/stubs:$PATH TOKEN=abc ZONES_0="example=$base/example.zone" \
-    BELOW='bare.example two.example' TRANSFERS='.|192.0.2.1| example|192.0.2.1,192.0.2.2|hmac-sha512:k:c2VjcmV0
+    REPORT_TOKEN=$secret BELOW='bare.example two.example' \
+    TRANSFERS='.|192.0.2.1| example|192.0.2.1,192.0.2.2|hmac-sha512:k:c2VjcmV0
 broken|192.0.2.1| none|192.0.2.1,192.0.2.3| short|192.0.2.1,192.0.2.2| ../x|192.0.2.1| a|-k;x|' \
     $sh container/collect 2>"$tmp/errors"
 is "$?" 0 'collect with transfers succeeds'
-$sh container/results >"$tmp/results"
-is "$(grep '^end' "$tmp/results" | cut -f 2 | tr '\n' ' ')" \
-    'example . example broken none short ' "transfers come after CZDS's zones"
+is "$(for i in 1 2 3 4 5 6 7 8 9 10
+do
+  result "$i" zone error
+  echo
+done)" '"example."
+"."
+"example." "the transfer failed: kdig 1"
+"example."
+"broken." "the transfer failed: kdig 1"
+"none." "the transfer failed: kdig 1"
+"none." "the transfer failed: kdig 1"
+"short."
+"short."' "each server is asked in turn, after CZDS's zones"
+is "$(result 8 last_type) $(result 9 last_type)" '"NS" "SOA"' \
+    'the second server is asked if the first stops short without failing'
 is "$(cat "$tmp/errors")" 'collect: a zone name that is not a TLD
 collect: a server that is not a name or an address' \
     'transfers that make no sense are refused'
-is "$(result . kdig) $(result . delegations) $(result . signed) $(
-    result . first_soa) $(result . last_soa) $(result . curl)" '0 1 1 1 1 ' \
-    'the root zone is read, and is not its own delegation'
-is "$(result example kdig) $(result example delegations | tail -n 1)" '0 2' \
-    'the second server is asked if the first fails'
-is "$(result example delegations | tr '\n' ' ')" '2 2 ' \
+is "$(result 1 delegations) $(result 4 delegations)" '2 2' \
     'the zones below are left out, however the zone is read'
-is "$(result short kdig) $(result short last_soa)" '0 1' \
-    'the second server is asked if the first stops short without failing'
-is "$(result broken kdig) $(result none kdig)" '1 1' \
-    'a transfer that fails says so'
 is "$(cat "$SERVE/key")" 'hmac-sha512:k:c2VjcmV0' 'the key reaches kdig in a file'
 is "$(grep -c c2VjcmV0 "$SERVE/kdig-args"; grep -c -e '-k' "$SERVE/kdig-args"
     cat "$SERVE/leaked" 2>/dev/null)" "$(printf '0\n2')" \
     'the key is not in arguments or the environment, nor used for other zones'
-is "$(ls "$MATUKU_OUT" | tr '\n' ' ')" 'done results ' \
-    'the key is not left behind'
+is "$(ls "$MATUKU_OUT")" '' 'the key is not left behind'
 
 echo "1..$n"
 [ "$failed" -eq 0 ]

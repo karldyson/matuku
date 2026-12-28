@@ -7,7 +7,7 @@
 
 Where a registry offers its zone by zone transfer (AXFR), we read it that
 way, once a day, after the zones that CZDS offers. The Container does it
-with kdig, from Knot DNS, and counts it with the same `zone.awk`. We
+with kdig, from Knot DNS, and counts it with the same script (decision 0007). We
 write no AXFR client of our own.
 
 `transfers.json` lists the zones: the servers, the page where the

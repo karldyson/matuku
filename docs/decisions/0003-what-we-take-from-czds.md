@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (Joe, 25 December 2026)
 - **Recorded:** 25 December 2026
+- **Changed:** since decision 0007, the size and date of a file are not kept.
 
 ## Decision
 

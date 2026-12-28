@@ -23,9 +23,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseRegistry } from "../src/iana.ts";
 import { NO_OFFERS, update } from "../src/offers.ts";
-import { parseResults } from "../src/report.ts";
 import { CloudStore } from "../src/store.ts";
-import { database, iana, MemoryBucket, report } from "./helpers.ts";
+import { database, iana, MemoryBucket, report, unreadReport } from "./helpers.ts";
 
 const [ONE, TWO, THREE] = ["2026-12-26", "2026-12-27", "2026-12-28"];
 
@@ -38,34 +37,34 @@ async function open() {
 	return { store, bucket, rows };
 }
 
-const reports = (text: string) => parseResults(text).reports;
-
 test("a day's totals are kept, and a zone not read has none", async () => {
 	const { store, rows } = await open();
-	const day = reports(report("com") + report("org", { curl: "18" }));
+	const day = [report("com"), unreadReport("org")];
 	await store.readings(ONE, day);
 	// Again, as after an answer that was lost.
 	await store.readings(ONE, day);
 	await store.readings(ONE, []);
 	assert.deepEqual(rows(`SELECT tld, day, started, why, serial,
 	    delegations, signed FROM readings`), [
-	    ["com", ONE, 1766733420000, null, 2026122500, 4, 3],
-	    ["org", ONE, 1766733420000,
-		"the download failed: curl 18, HTTP 200", 2026122500, 4, 3]]);
+	    ["com", ONE, 1798269420000, null, 2026122500, 4, 3],
+	    ["org", ONE, 1798269420000, "the zone transfer failed", null, null,
+		null]]);
+	assert.deepEqual(rows(`SELECT lines, odd_lines, seconds FROM readings
+	    WHERE tld = 'com'`), [[17, 0, 2]]);
 	assert.deepEqual(rows("SELECT * FROM totals"),
 	    [["com", ONE, 8, 2, 1], ["com", ONE, 13, 2, 2]]);
 });
 
 test("a transfer that failed, or was cut short, has no totals", async () => {
 	const { store, rows } = await open();
-	const axfr = (zone: string, changes: Record<string, string>) =>
-	    report(zone, changes).replace(/(curl|gzip)\t0\n/g, "");
-	await store.readings(ONE, reports(axfr("se", { kdig: "0" }) +
-	    axfr("nu", { kdig: "1" }) + axfr("ee", { kdig: "0",
-	    last_soa: "0" }) + report("com")));
+	await store.readings(ONE, [report("se", {}, "axfr"),
+	    unreadReport("nu", "the transfer failed: kdig 1", "axfr"),
+	    report("ee", { soas: 1, last_type: "NS" }, "axfr"),
+	    report("com")]);
 	assert.deepEqual(rows("SELECT tld, why, source FROM readings"), [
 	    ["com", null, "czds"],
-	    ["ee", "the file does not end with the zone's SOA", "axfr"],
+	    ["ee", "the zone does not end with its SOA, but with a record of " +
+		"type NS: it has 1 SOA in 17 records", "axfr"],
 	    ["nu", "the transfer failed: kdig 1", "axfr"],
 	    ["se", null, "axfr"]]);
 	assert.deepEqual(rows("SELECT DISTINCT tld FROM totals"),
@@ -76,25 +75,23 @@ test("a transfer that failed, or was cut short, has no totals", async () => {
 
 test("a zone's report replaces an earlier one for the day", async () => {
 	const { store, rows } = await open();
-	await store.readings(ONE, reports(report("com") + report("org")));
-	await store.readings(TWO, reports(report("com")));
-	await store.readings(ONE, reports(
-	    report("com").replace("pair\t8\t2\t1\n", "")));
+	await store.readings(ONE, [report("com"), report("org")]);
+	await store.readings(TWO, [report("com")]);
+	await store.readings(ONE, [
+	    report("com", { pairs: "13/2=2" })]);
 	assert.deepEqual(rows("SELECT * FROM totals"),
 	    [["com", ONE, 13, 2, 2], ["com", TWO, 8, 2, 1],
 	    ["com", TWO, 13, 2, 2], ["org", ONE, 8, 2, 1],
 	    ["org", ONE, 13, 2, 2]]);
-	await store.readings(ONE, reports(report("org", { curl: "18" })));
+	await store.readings(ONE, [unreadReport("org")]);
 	assert.deepEqual(rows(`SELECT * FROM totals WHERE tld = 'org'`), []);
 });
 
 test("a pair keeps its first day, and its last", async () => {
 	const { store, rows } = await open();
-	const without = report("com").replace("pair\t8\t2\t1\n", "")
-	    .replace("pair\t13\t2\t2", "pair\t13\t2\t9");
-	await store.readings(ONE, reports(report("com")));
-	await store.readings(TWO, reports(without));
-	await store.readings(THREE, reports(report("com", { gzip: "1" })));
+	await store.readings(ONE, [report("com")]);
+	await store.readings(TWO, [report("com", { pairs: "13/2=9" })]);
+	await store.readings(THREE, [unreadReport("com")]);
 	assert.deepEqual(rows("SELECT * FROM sightings"),
 	    [["com", 8, 2, ONE, ONE, 1], ["com", 13, 2, ONE, TWO, 9]]);
 });
@@ -117,9 +114,9 @@ test("the day's file holds all of the day and nothing else", async () => {
 	const { store, bucket } = await open();
 	await store.offered(ONE, 1, update(NO_OFFERS, ONE,
 	    ["com", "org", "nl"]).offers);
-	await store.readings(ONE, reports(report("com") +
-	    report("org", { curl: "18" })));
-	await store.readings(TWO, reports(report("nl")));
+	await store.readings(ONE, [report("com"),
+	    unreadReport("org")]);
+	await store.readings(TWO, [report("nl")]);
 	await store.finish(ONE);
 	assert.deepEqual([...bucket.objects.keys()],
 	    [`totals/2026/${ONE}.json`]);
@@ -127,7 +124,7 @@ test("the day's file holds all of the day and nothing else", async () => {
 	assert.equal(file.day, ONE);
 	assert.deepEqual(file.offered, ["com", "nl", "org"]);
 	assert.deepEqual(file.readings.map((r: any) => [r.tld, r.why]),
-	    [["com", null], ["org", "the download failed: curl 18, HTTP 200"]]);
+	    [["com", null], ["org", "the zone transfer failed"]]);
 	assert.deepEqual(file.totals, [
 	    { tld: "com", algorithm: 8, digest_type: 2, delegations: 1 },
 	    { tld: "com", algorithm: 13, digest_type: 2, delegations: 2 }]);

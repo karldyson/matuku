@@ -19,64 +19,94 @@
  * above applies to it too.
  */
 
+
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseResults, unread } from "../src/report.ts";
-import { DONE, report } from "./helpers.ts";
+import { MAX_NAMES, parseReport, ReportError, unread } from
+    "../src/report.ts";
+import { failed, posted, report, unreadReport } from "./helpers.ts";
 
-test("results are read, pairs in order", () => {
-	const { reports, cpu, done } = parseResults(report("museum") +
-	    report("com") + DONE);
-	assert.equal(done, true);
-	assert.equal(cpu, "0m1.500000s 0m0.250000s");
-	assert.deepEqual(reports.map((r) => r.zone), ["museum", "com"]);
-	assert.equal(reports[1]!.numbers.delegations, 4);
-	assert.equal(reports[1]!.numbers.seconds, 1.5);
-	assert.equal(reports[1]!.modified, "Fri, 25 Dec 2026 00:10:00 GMT");
-	assert.deepEqual(reports[1]!.pairs, [
-	    { algorithm: 8, digestType: 2, delegations: 1 },
-	    { algorithm: 13, digestType: 2, delegations: 2 }]);
+test("a report is read, pairs in order", () => {
+	const r = parseReport(posted("com", { pairs: "13/2=2 8/2=1" }), "czds");
+	assert.deepEqual(r, { zone: "com", source: "czds",
+	    started: Date.parse("2026-12-26T07:17:00Z"),
+	    finished: Date.parse("2026-12-26T07:17:02Z"), error: null,
+	    counts: { serial: 2026122500, records: 17, unreadable: 0, soas: 2,
+		lastType: "SOA", delegations: 4, signed: 3, pairs: [
+		{ algorithm: 8, digestType: 2, delegations: 1 },
+		{ algorithm: 13, digestType: 2, delegations: 2 }],
+		candidates: [] } });
+	assert.equal(parseReport(posted("."), "axfr").zone, ".");
+	assert.equal(parseReport(posted("com.example"), "registry").zone,
+	    "com.example");
 });
 
-test("a report cut short is left out", () => {
-	const text = report("museum") + report("com");
-	const { reports, done } = parseResults(
-	    text.slice(0, text.lastIndexOf("end")));
-	assert.deepEqual(reports.map((r) => r.zone), ["museum"]);
-	assert.equal(done, false);
-	// The next results begin after the last whole report.
-	assert.equal(parseResults(text.slice(0, text.lastIndexOf("end")))
-	    .lines, report("museum").split("\n").length - 1);
-	// One zone's end does not finish another's report.
-	assert.deepEqual(parseResults(report("com").replace("end\tcom",
-	    "end\torg")).reports, []);
-	assert.deepEqual(parseResults(""),
-	    { reports: [], cpu: null, done: false, lines: 0 });
+test("names to look up are kept apart", () => {
+	const ds = [{ algorithm: 13, digest_type: 2, delegations: 2,
+	    examples: ["a.com.", "B.COM."] },
+	    { algorithm: 8, digest_type: 2, delegations: 1 }];
+	assert.deepEqual(parseReport(posted("com", { ds }), "czds").counts!
+	    .candidates, [{ algorithm: 13, digestType: 2,
+		names: ["a.com.", "B.COM."] }]);
+});
+
+test("a report may have more in it than we know of", () => {
+	assert.equal(unread(report("com", { cds: { any: ["thing"] } })), null);
+});
+
+test("a report that makes no sense is refused, with nothing of it repeated",
+    () => {
+	const pair = { algorithm: 13, digest_type: 2, delegations: 1 };
+	const secret = "secret.example.";
+	for (const [what, body] of [
+	    ["not JSON", secret],
+	    ["null", "null"],
+	    ["a list", "[]"],
+	    ...Object.entries({ version: 2, ok: "true", zone: "secret example.",
+		started: secret, finished: "2026-13-45T00:00:00Z", serial: -1,
+		records: 1.5, unreadable: "0", soas: null, last_type: secret,
+		delegations: 2 ** 60, signed: undefined, ds: {} })
+		.map(([k, v]) => [k, posted("com", { [k]: v })]),
+	    ["no final dot", posted("com", { zone: "com" })],
+	    ["an algorithm", posted("com", { ds: [{ ...pair, algorithm: 256 }] })],
+	    ["a digest type", posted("com",
+		{ ds: [{ ...pair, digest_type: "2" }] })],
+	    ["none", posted("com", { ds: [{ ...pair, delegations: 0 }] })],
+	    ["twice", posted("com", { ds: [pair, pair] })],
+	    ["another zone's name", posted("com",
+		{ ds: [{ ...pair, examples: [secret] }] })],
+	    ["a name with a blank", posted("com",
+		{ ds: [{ ...pair, examples: ["a b.com."] }] })],
+	    ["too many names", posted("com", { ds: [{ ...pair,
+		examples: Array(MAX_NAMES + 1).fill("a.com.") }] })],
+	    ["no reason", failed("com", "")],
+	    ["a reason of two lines", failed("com", "a\nb")],
+	] as [string, string][])
+		assert.throws(() => parseReport(body, "registry"), (e) =>
+		    e instanceof ReportError && !e.message.includes("secret"),
+		    what);
 });
 
 test("a zone counts as read only if all of it was", () => {
-	const why = (changes: Record<string, string>) =>
-	    unread(parseResults(report("com", changes)).reports[0]!);
-	assert.equal(why({}), null);
-	assert.equal(why({ last_soa: "0" }),
-	    "the file does not end with the zone's SOA");
-	const cut = { last_soa: "0", soas: "1", lines_after: "16" };
-	for (const [last, words] of [["RRSIG", "a record of type RRSIG"],
-	    ["empty", "an empty line"], ["comment", "a comment"],
-	    ["odd", "a line that is not a whole record"]] as const)
-		assert.equal(why({ ...cut, last }), "the file does not end with " +
-		    `the zone's SOA, but with ${words}: it has 1 SOA in 17 ` +
-		    "lines, the last with 16 lines after it");
-	assert.equal(why({ last_soa: "0", last: "SOA", soas: "2",
-	    lines_after: "0", last_serial: "2026122501" }), "the file does not " +
-	    "end with the zone's SOA, but with an SOA whose serial is " +
-	    "2026122501 and not 2026122500");
-	// Anything that could be a name is dropped.
-	assert.equal(why({ ...cut, last: "secret.example." }),
-	    "the file does not end with the zone's SOA");
-	assert.match(why({ curl: "22", http: "404" })!, /curl 22, HTTP 404/);
-	assert.match(why({ gzip: "1" })!, /did not unpack/);
-	assert.match(why({ awk: "2" })!, /could not be counted/);
-	assert.match(why({ first_soa: "0" })!, /does not begin/);
-	assert.match(why({ curl: "" })!, /failed/);
+	const cut = { soas: 1, last_type: "RRSIG", records: 49793 };
+	assert.equal(unread(report("com")), null);
+	assert.equal(unread(report("com", cut)), "the zone does not end with " +
+	    "its SOA, but with a record of type RRSIG: it has 1 SOA in 49793 " +
+	    "records");
+	// Its only record.
+	assert.match(unread(report("com", { soas: 1, records: 1 }))!, /1 record$/);
+	assert.match(unread(report("com", { soas: 2, last_type: "NS" }))!,
+	    /type NS: it has 2 SOAs/);
+	assert.equal(unread(unreadReport("com")), "the zone transfer failed");
+	// Odd lines have never stopped us from reading a file from CZDS.
+	assert.equal(unread(report("com", { unreadable: 1 })), null);
+});
+
+test("a registry may count a zone file, which has one SOA", () => {
+	assert.equal(unread(report("com", { soas: 1, last_type: "NS" },
+	    "registry")), null);
+	assert.equal(unread(report("com", { unreadable: 1 }, "registry")),
+	    "it has 1 line that could not be read");
+	assert.equal(unread(unreadReport("com", "it took too long",
+	    "registry")), "it took too long");
 });

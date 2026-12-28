@@ -50,11 +50,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: make check
-      - run: sudo apt-get update && sudo apt-get install -y dash original-awk shellcheck
+      - run: sudo apt-get update && sudo apt-get install -y dash shellcheck
       - run: make lint
       - run: SH=dash dash tests/run-tests.sh
       - run: SH="bash --posix" bash --posix tests/run-tests.sh
-      - run: AWK=original-awk sh tests/run-tests.sh
       # OpenBSD's sh differs from the others in ways Linux cannot
       # otherwise catch. Ubuntu has no oksh, so build joksh.
       - uses: actions/checkout@v7

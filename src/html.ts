@@ -32,7 +32,7 @@ import { headed, stands, type Stand, type Statement } from "./statements.ts";
 import { STYLE } from "./style.ts";
 import { ICON_LINKS } from "./icons.ts";
 import { ROOT } from "./transfers.ts";
-import { atTime, CONTACT, count, DRAFT, DRAFT_NAME, fromWhom, invitation,
+import { atTime, CONTACT, CONTRIBUTE, count, DRAFT, DRAFT_NAME, fromWhom, invitation,
     inWords, isCurrent, KINDS, levels, LICENCE, many, METHOD, noData, offerOf,
     offerWords, pairName, pairPath, POST_QUANTUM, PRIVATE_USE, proofPath, PROOFS, readTlds,
     rough, said, share, ruling, seenWords, SOURCE, speakOf, tally, TERMS,
@@ -77,6 +77,7 @@ in which top-level domains?</p></div>` :
 	const twins = [`<a href="${p.path}.txt">This page as text</a>`,
 	    ...(p.json === false ? [] : [`<a href="${p.path}.json">JSON</a>`]),
 	    `<a href="/method">Method</a>`,
+	    `<a href="/contribute">How to contribute</a>`,
 	    `<a href="${SOURCE}">Source, problems and suggestions</a>`];
 	return `<!DOCTYPE html>
 <html lang="en">
@@ -597,7 +598,8 @@ ${statement(data, s)}
 ${noData(t) ? `${stated}<section class="invite">
 <h2>Do you run .${esc(t.tld)}?</h2>
 ${invitation(t.tld).map((p) => `<p>${esc(p)}</p>`).join("\n")}
-<p><a class="button" href="mailto:${CONTACT}?subject=${
+<p><a class="button" href="/contribute">How to contribute</a></p>
+<p><a href="mailto:${CONTACT}?subject=${
 	    encodeURIComponent(`Zone data for .${t.tld}`)}">Write to Joe</a>
 ${CONTACT}</p>
 </section>
@@ -726,6 +728,23 @@ check, so we do not know that the answer is valid.`}</p>
 ${shown(latest, same ? "Proof" : "Latest proof", "latest")}
 ${same ? "" : shown(first, "First proof", "first")}
 <section class="folds">${fold(PROOFS)}</section>` });
+}
+
+// Our own words, so an address in them is one to follow.
+const followed = (text: string): string => esc(text).replace(
+    /https:[^ ,]+(?<![.:])/g, (url) => `<a href="${url}">${
+    url.split("/").at(-1) || url}</a>`);
+
+export function contribute(): string {
+	return page({ title: "How to contribute to tldparams",
+	    path: "/contribute", json: false,
+	    body: `<div class="title"><h1 class="small">How to contribute</h1></div>
+<section class="prose">
+${CONTRIBUTE.map(({ title, parts }) => `<h2>${esc(title)}</h2>${parts.map((p) =>
+	    typeof p === "string" ? `<p>${followed(p)}</p>` :
+	    `<pre>${esc(p.code)}</pre>`).join("\n")}`).join("\n")}
+<h2>Write to us</h2><p><a href="mailto:${CONTACT}">${CONTACT}</a></p>
+</section>` });
 }
 
 export function method(): string {

@@ -37,7 +37,7 @@ where most of their names are registered.
 
 Not every such name is a zone. co.jp is not, nor is any state's code in .us,
 so example.co.jp and state.mn.us are delegated by .jp and .us themselves,
-and `zone.awk` counts them as it is.
+and `ds-report.py` counts them as it is.
 
 For .ee we list the three that EENet's name servers have, and for .pro the
 eleven that its own do. aip.ee, gov.ee and riik.ee are zones on the Public

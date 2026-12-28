@@ -25,7 +25,7 @@
 # at.
 
 printf '%s\n' "$*" >>"$SERVE/kdig-args"
-[ -z "${TOKEN:-}${TRANSFERS:-}" ] || echo leaked >"$SERVE/leaked"
+[ -z "${TOKEN:-}${REPORT_TOKEN:-}${TRANSFERS:-}" ] || echo leaked >"$SERVE/leaked"
 
 server=
 zone=

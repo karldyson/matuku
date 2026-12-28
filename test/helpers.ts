@@ -28,9 +28,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { AUTHENTICATE, LINKS } from "../src/czds.ts";
 import { REGISTRIES, TLD_LIST, type Which } from "../src/iana.ts";
 import type { Offers } from "../src/offers.ts";
-import type { Report } from "../src/report.ts";
+import { parseReport, type Report, type Source } from "../src/report.ts";
+import type { Reporter } from "../src/reporters.ts";
 import type { Transfer } from "../src/transfers.ts";
-import { hour, minute, type State, type World } from "../src/run.ts";
+import { hashOf } from "../src/reporters.ts";
+import { hour, minute, receive, type State, type World } from "../src/run.ts";
+import type { Answer } from "../src/receive.ts";
 
 export const TOKEN = "eyJ.made-up_token";
 export const USERNAME = "someone@example.org";
@@ -40,21 +43,34 @@ export function link(zone: string): string {
 	return `https://czds-download-api.icann.org/czds/downloads/${zone}.zone`;
 }
 
-// What container/results prints for a zone read whole.
-export function report(zone: string, changes: Record<string, string> = {}):
-    string {
-	const lines = { curl: "0", gzip: "0", awk: "0", http: "200",
-	    fetched: "123", seconds: "1.5",
-	    started: "1766733420", modified: "Fri, 25 Dec 2026 00:10:00 GMT", lines: "17",
-	    bytes: "878", odd_lines: "0", odd_ds: "0", descents: "0",
-	    first_soa: "1", last_soa: "1", serial: "2026122500",
-	    delegations: "4", signed: "3", ...changes };
-	return [`zone\t${zone}`,
-	    ...Object.entries(lines).map(([k, v]) => `${k}\t${v}`),
-	    "pair\t13\t2\t2", "pair\t8\t2\t1", `end\t${zone}`, ""].join("\n");
+// What ds-report.py posts of a zone read whole, but for these changes. "pairs"
+// is short for ds: "algorithm/digest type=delegations", separated by blanks.
+export function posted(zone: string, { pairs = "8/2=1 13/2=2", ...changes }:
+    Record<string, unknown> & { pairs?: string } = {}): string {
+	const dot = zone === "." ? "." : `${zone}.`;
+	return JSON.stringify({ version: 1, ok: true,
+	    started: "2026-12-26T07:17:00Z", finished: "2026-12-26T07:17:02Z",
+	    zone: dot, serial: 2026122500, records: 17, unreadable: 0, soas: 2,
+	    last_type: "SOA", delegations: 4, signed: 3,
+	    ds: pairs.split(" ").filter((p) => p !== "").map((p) => {
+		const [algorithm, digest_type, delegations] =
+		    p.split(/[/=]/).map(Number);
+		return { algorithm, digest_type, delegations };
+	    }), ...changes });
 }
 
-export const DONE = "cpu\t0m1.500000s 0m0.250000s\ndone\n";
+// And of one that could not be read.
+export const failed = (zone: string, error = "the zone transfer failed"):
+    string => JSON.stringify({ version: 1, ok: false,
+    started: "2026-12-26T07:17:00Z", finished: "2026-12-26T07:17:02Z",
+    zone: zone === "." ? "." : `${zone}.`, error });
+
+// The same, as src/report.ts reads them.
+export const report = (zone: string, changes = {}, source: Source = "czds"):
+    Report => parseReport(posted(zone, changes), source);
+export const unreadReport = (zone: string, error?: string,
+    source: Source = "czds"): Report =>
+    parseReport(failed(zone, error), source);
 
 // The smallest registry that src/iana.ts accepts.
 export function iana(which: Which): string {
@@ -86,11 +102,12 @@ export class Fake {
 	alarm: number | null = null;
 	// The environment of each Container started, and what it says.
 	started: Record<string, string>[] = [];
+	reporters: Reporter[] = [];
+	unproved: Report[] = [];
 	running = false;
 	stops = 0;
 	// Whether stopping it fails, and leaves it running.
 	stuck = false;
-	results: string | null = "";
 	// What the store was given.
 	offers: { day: string; at: number; offers: Offers }[] = [];
 	readings: { day: string; report: Report }[] = [];
@@ -110,6 +127,8 @@ export class Fake {
 			password: this.password,
 			secret: (name) => this.secrets[name],
 			transfers: this.transfers,
+			reporters: this.reporters,
+			unproved: this.unproved,
 			fetch: (url, init) => this.answer(url, init),
 			now: () => this.time,
 			load: async () => this.state,
@@ -155,12 +174,6 @@ export class Fake {
 				start: async (env) => {
 					this.started.push(env);
 					this.running = true;
-				},
-				results: async (after) => {
-					if (this.results === null)
-						throw new Error("busy");
-					return this.results.split("\n").slice(after)
-					    .join("\n");
 				},
 				stop: async () => {
 					this.stops++;
@@ -211,6 +224,26 @@ export class Fake {
 			this.alarm = null;
 			await minute(this.world());
 		}
+	}
+
+	// The Container posts these, with the token of the last run.
+	async posts(...bodies: string[]): Promise<number[]> {
+		const token = this.started.at(-1)!.REPORT_TOKEN!;
+		const answers = [];
+		for (const body of bodies)
+			answers.push((await this.post(token, body)).status);
+		return answers;
+	}
+
+	async post(token: string, body: string): Promise<Answer> {
+		return await receive(this.world(), await hashOf(token), body);
+	}
+
+	// It posts these, stops by itself, and the alarm goes off.
+	async run(...bodies: string[]): Promise<void> {
+		await this.posts(...bodies);
+		this.running = false;
+		await this.minute();
 	}
 
 	later(hours: number): void {

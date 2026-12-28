@@ -103,11 +103,30 @@ open **Observability** (it may be called **Logs**). In order, expect:
 - `checked in`, with how many zones CZDS offers the account, and which
   have arrived and left;
 - `started the Container`;
-- `could not read a zone`, for each that could not be, and why;
-- `finished`, with how many zones were read, how many were not, and the
-  CPU time used.
+- `could not read a zone`, each time that one could not be, and why. If the
+  zone has another server, that is asked next, and `finished` counts only
+  zones that none of them gave us;
+- `finished`, with how many zones were read, how many were not, and how many
+  minutes it took.
 
 If it says `check-in failed`, it says why: HTTP 401 means that the
 username or password is wrong. It tries three times a day and then waits
 for the next, so as not to lock the account. A zone that could not be
 read is tried again the next day, and that day is a gap.
+
+## A registry that reports on its own zones
+
+It makes its own token, as https://tldparams.org/contribute says, and sends
+us the SHA-256 that this prints, which is no secret. Check that it came from
+the registry, and add an entry to `reporters.json`, or merge its pull
+request:
+
+    {
+      "by": "Example Registry",
+      "zones": ["example", "com.example"],
+      "sha256": "..."
+    }
+
+Merging it lets the registry report. Taking the entry out stops it. To
+change a token, change the `sha256`. The log says `a registry reported` for
+each report, with the reason if we could not use it.
