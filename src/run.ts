@@ -239,7 +239,7 @@ export async function hour(world: World): Promise<void> {
 // After the day's run, look up again whatever was seen today and has no proof
 // from today, whether its names were lost or their lookup failed. The names
 // from the zone are gone, so it asks for the ones that proved the pairs
-// before. A pair that never had a proof waits for tomorrow.
+// before. A pair that never had a proof waits for tomorrow, but is logged.
 async function again(world: World, day: string): Promise<void> {
 	if (world.unproved.length > 0)
 		return;
@@ -249,8 +249,10 @@ async function again(world: World, day: string): Promise<void> {
 			world.error("some zones had no proof today: trying again",
 			    { zones: zones.length,
 			    which: zones.slice(0, 200).map((z) => z.zone) });
+		const named = zones.filter((z) =>
+		    z.candidates.some((c) => c.names.length > 0));
 		// If time ran out, the next hour goes on with the rest.
-		if (await proveZones(world.dns, world.store, zones,
+		if (await proveZones(world.dns, world.store, named,
 		    world.log) > 0)
 			return;
 	} catch (e) {

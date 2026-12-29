@@ -161,7 +161,10 @@ test("pairs seen today whose proof is from before are overdue", async () => {
 	    proof("com", 13, TODAY - 1)]);
 	await store.proofs([proof("net", 8, TODAY - 1)]);
 	// .org has never been proved, and there is no name to ask for.
-	assert.deepEqual(await store.overdue(TWO), [{ zone: "com",
-	    candidates: [{ algorithm: 13, digestType: 2,
-		names: ["13.com"] }] }]);
+	assert.deepEqual(await store.overdue(TWO), [
+	    { zone: "com", candidates: [
+		{ algorithm: 13, digestType: 2, names: ["13.com"] }] },
+	    { zone: "org", candidates: [
+		{ algorithm: 8, digestType: 2, names: [] },
+		{ algorithm: 13, digestType: 2, names: [] }] }]);
 });

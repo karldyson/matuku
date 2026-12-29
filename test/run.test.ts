@@ -576,7 +576,10 @@ test("pairs with no proof from today are tried again after the run, once",
 		await runHour(world);
 	};
 	fake.overdue = [{ zone: "com", candidates: [{ algorithm: 13,
-	    digestType: 2, names: ["secret.com"] }] }];
+	    digestType: 2, names: ["secret.com"] }] },
+	    // Never proved, so there is nothing to ask, but it is logged.
+	    { zone: "org", candidates: [{ algorithm: 13, digestType: 2,
+		names: [] }] }];
 	const said = () => fake.said("some zones had no proof today: " +
 	    "trying again");
 	await hour();
@@ -595,7 +598,7 @@ test("pairs with no proof from today are tried again after the run, once",
 	await hour();
 	assert.deepEqual(asked, ["com"]);
 	assert.deepEqual(said().map(({ message, ...l }) => l),
-	    [{ error: true, zones: 1, which: ["com"] }]);
+	    [{ error: true, zones: 2, which: ["com", "org"] }]);
 	await hour();
 	assert.deepEqual(asked, ["com"]);
 	assert.doesNotMatch(JSON.stringify([fake.state, fake.logs]), /secret/);
@@ -624,11 +627,25 @@ test("a report that comes while proofs are tried again is not forgotten",
 	// A transfer to begin afterwards, which saves the state.
 	fake.transfers = [{ zone: "se", servers: ["192.0.2.1"],
 	    offered: "https://example.org/", by: "Someone" }];
-	fake.overdue = [{ zone: "com", candidates: [] }];
+	fake.overdue = [{ zone: "com", candidates: [{ algorithm: 13,
+	    digestType: 2, names: ["a.com"] }] }];
+	fake.alarm = null;
 	const world = fake.world();
 	world.dns = { now: () => fake.time } as typeof world.dns;
 	world.store.proven = async () => {
-		await fake.post(token, posted("example"));
+		await fake.post(token, posted("example", { ds: [{ algorithm: 13,
+		    digest_type: 2, delegations: 1,
+		    examples: ["a.example."] }] }));
+		// Its names will be looked up too.
+		assert.equal(fake.unproved.length, 1);
+		assert.equal(fake.alarm, fake.time + 60_000);
+		const { stays } = fake;
+		assert.ok(stays > fake.alarm);
+		fake.time += 30_000;
+		await fake.post(token, posted("example", { ds: [{ algorithm: 13,
+		    digest_type: 2, delegations: 1,
+		    examples: ["a.example."] }] }));
+		assert.equal(fake.stays, stays + 30_000);
 		return new Map();
 	};
 	await runHour(world);

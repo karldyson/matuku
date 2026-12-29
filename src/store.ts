@@ -47,7 +47,7 @@ export interface Store {
 	proven(tlds: string[]): Promise<Map<string, Map<string, string>>>;
 	proofs(proofs: Proof[]): Promise<void>;
 	// The pairs seen on a day whose last proof is from before it, by zone,
-	// each with the name that proved it.
+	// each with the name that proved it, or none if it never had a proof.
 	overdue(day: string): Promise<Wanted[]>;
 }
 
@@ -235,21 +235,21 @@ export class CloudStore implements Store {
 
 	async overdue(day: string): Promise<Wanted[]> {
 		const { results } = await this.db.prepare(`
-			SELECT p.tld, p.algorithm, p.digest_type, p.last_name
-			FROM sightings AS s JOIN proofs AS p
+			SELECT tld, algorithm, digest_type, p.last_name
+			FROM sightings AS s LEFT JOIN proofs AS p
 			    USING (tld, algorithm, digest_type)
-			WHERE s.last = ? AND p.last_at < ?
-			ORDER BY p.tld, p.algorithm, p.digest_type`)
+			WHERE s.last = ? AND coalesce(p.last_at, 0) < ?
+			ORDER BY tld, algorithm, digest_type`)
 		    .bind(day, Date.parse(`${day}T00:00:00Z`)).all<{
 			tld: string; algorithm: number; digest_type: number;
-			last_name: string }>();
+			last_name: string | null }>();
 		const zones = new Map<string, Wanted>();
 		for (const r of results) {
 			if (!zones.has(r.tld))
 				zones.set(r.tld, { zone: r.tld, candidates: [] });
 			zones.get(r.tld)!.candidates.push({
 			    algorithm: r.algorithm, digestType: r.digest_type,
-			    names: [r.last_name] });
+			    names: r.last_name === null ? [] : [r.last_name] });
 		}
 		return [...zones.values()];
 	}
