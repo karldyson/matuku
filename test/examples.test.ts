@@ -357,7 +357,7 @@ test("the TLD's page names the domain, how it got in and its proof",
 });
 
 test("a domain taken out of the list is not shown again", async () => {
-	const { look, ask, site, get } = await make();
+	const { look, ask, site, get, d1 } = await make();
 	await look(27, "one.example", "18/2");
 	site.examples = [];
 	for (const path of ["", ".txt", "/latest.json"])
@@ -366,6 +366,8 @@ test("a domain taken out of the list is not shown again", async () => {
 	for (const path of ["/ds/tld/example", "/ds/domains", "/ds/domains.txt",
 	    "/ds/domains.json", "/ds/pair/18-2"])
 		assert.doesNotMatch(await get(path), /one\.example/, path);
+	assert.doesNotMatch(await get("/"), /<em>/);
+	assert.deepEqual((await status(d1, 0, [], [], [])).parts, []);
 });
 
 test("the page of domains has a bar for each time, side by side if they meet",
