@@ -364,11 +364,25 @@ export async function proveAll(t: Transport, store: Store,
     reports: Report[], log: (message: string,
 	details?: Record<string, unknown>) => void,
     anchors = TRUST_ANCHORS): Promise<void> {
-	const queue = reports.filter((r) => unread(r) === null)
+	await proveZones(t, store, reports.filter((r) => unread(r) === null)
 	    .map((r) => ({ zone: r.zone, candidates: r.counts!.candidates }))
-	    .filter((r) => r.candidates.length > 0);
+	    .filter((r) => r.candidates.length > 0), log, anchors);
+}
+
+export interface Wanted {
+	zone: string;
+	candidates: Candidates[];
+}
+
+// The same for these zones and names. It returns how many zones there was no
+// time for.
+export async function proveZones(t: Transport, store: Store,
+    zones: Wanted[], log: (message: string,
+	details?: Record<string, unknown>) => void,
+    anchors = TRUST_ANCHORS): Promise<number> {
+	const queue = [...zones];
 	if (queue.length === 0)
-		return;
+		return 0;
 	const end = t.now() + LONGEST;
 	const prover = new Prover(t, anchors);
 	const previous = await store.proven(queue.map((r) => r.zone));
@@ -386,7 +400,7 @@ export async function proveAll(t: Transport, store: Store,
 				try {
 					await store.proofs(proofs);
 				} catch (e) {
-					// They are lost, and made again tomorrow.
+					// They are lost, and made again later.
 					log("could not keep proofs",
 					    { zone, why: kind(e) });
 				}
@@ -401,6 +415,7 @@ export async function proveAll(t: Transport, store: Store,
 	await Promise.all(Array.from({ length: AT_ONCE }, worker));
 	if (queue.length > 0)
 		log("no time for proofs", { zones: queue.length });
+	return queue.length;
 }
 
 // What sort of error it is, since its message might quote a name.

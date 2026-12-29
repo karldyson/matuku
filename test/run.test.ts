@@ -24,7 +24,7 @@ import { test } from "node:test";
 import { AUTHENTICATE, LINKS } from "../src/czds.ts";
 import { REGISTRIES, TLD_LIST } from "../src/iana.ts";
 import { belowVariable } from "../src/below.ts";
-import { MAX_VARIABLE, variables } from "../src/run.ts";
+import { hour as runHour, MAX_VARIABLE, variables } from "../src/run.ts";
 import { hashOf } from "../src/reporters.ts";
 import { failed, Fake, link, PASSWORD, posted, TOKEN } from "./helpers.ts";
 
@@ -373,6 +373,8 @@ test("the names in a report are looked up a minute later, and kept nowhere",
 	    delegations: 1, examples: ["secret.com."] }] });
 	await fake.posts(names, posted("com"));
 	assert.equal(fake.unproved.length, 1);
+	// Until after the next minute(), however quiet it is.
+	assert.ok(fake.stays > fake.alarm!);
 	assert.doesNotMatch(JSON.stringify([fake.state, fake.logs]), /secret/);
 	const asked: string[][] = [];
 	const world = fake.world();
@@ -557,4 +559,80 @@ test("the log and the storage never hold a secret", async () => {
 	assert.equal(kept.includes(PASSWORD), false);
 	assert.equal(kept.includes(TOKEN), false);
 	assert.equal(kept.includes(secret), false);
+});
+
+test("pairs with no proof from today are tried again after the run, once",
+    async () => {
+	const fake = new Fake();
+	const asked: string[] = [];
+	const hour = async () => {
+		const world = fake.world();
+		// The proofs fail, which is not for this test.
+		world.dns = { now: () => fake.time } as typeof world.dns;
+		world.store.proven = async (zones) => {
+			asked.push(...zones);
+			return new Map();
+		};
+		await runHour(world);
+	};
+	fake.overdue = [{ zone: "com", candidates: [{ algorithm: 13,
+	    digestType: 2, names: ["secret.com"] }] }];
+	const said = () => fake.said("some zones had no proof today: " +
+	    "trying again");
+	await hour();
+	await hour();
+	assert.deepEqual(asked, [], "not while the run goes on");
+	await fake.posts(...ALL);
+	fake.running = false;
+	await fake.minute();
+	assert.equal(fake.state!.run, null);
+
+	fake.broken = true;
+	await hour();
+	assert.equal(fake.said("could not try the proofs again").length, 1);
+	assert.deepEqual(asked, []);
+	fake.broken = false;
+	await hour();
+	assert.deepEqual(asked, ["com"]);
+	assert.deepEqual(said().map(({ message, ...l }) => l),
+	    [{ error: true, zones: 1, which: ["com"] }]);
+	await hour();
+	assert.deepEqual(asked, ["com"]);
+	assert.doesNotMatch(JSON.stringify([fake.state, fake.logs]), /secret/);
+
+	// And the next day again, after its run.
+	fake.time += 24 * 3600_000;
+	await hour();
+	await fake.posts(...ALL);
+	fake.running = false;
+	await fake.minute();
+	await hour();
+	assert.deepEqual(asked, ["com", "com"]);
+});
+
+test("a report that comes while proofs are tried again is not forgotten",
+    async () => {
+	const fake = new Fake();
+	const token = "r".repeat(43);
+	fake.reporters = [{ by: "Someone", zones: ["example"],
+	    sha256: await hashOf(token) }];
+	await fake.hour();
+	await fake.posts(...ALL);
+	fake.running = false;
+	await fake.minute();
+	fake.state!.unwritten = [];
+	// A transfer to begin afterwards, which saves the state.
+	fake.transfers = [{ zone: "se", servers: ["192.0.2.1"],
+	    offered: "https://example.org/", by: "Someone" }];
+	fake.overdue = [{ zone: "com", candidates: [] }];
+	const world = fake.world();
+	world.dns = { now: () => fake.time } as typeof world.dns;
+	world.store.proven = async () => {
+		await fake.post(token, posted("example"));
+		return new Map();
+	};
+	await runHour(world);
+	assert.deepEqual(fake.state!.unwritten, ["2026-12-26"]);
+	assert.equal(fake.state!.again, "2026-12-26");
+	assert.deepEqual(fake.state!.run!.zones, ["se"]);
 });

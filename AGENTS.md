@@ -148,6 +148,13 @@ than the evidence shows.
   same report (Joe, 28 December 2026, decision 0007). Registries read the
   script before they run it: keep it short, and Python 3.6 with nothing to
   install. What it feeds on says that it failed with a line "; failed: WHY".
+- A Durable Object with no timer set can be hibernated after ten quiet
+  seconds, and forgets what it holds in memory. The names waiting to be
+  looked up were lost so whenever a big zone took longer than that to read
+  (111 zones on 29 December 2026), and nothing was logged. So `receive()`
+  calls `stay()`, which sets a timer, and `again()` in `src/run.ts`, once
+  the day's run is over, looks up whatever still has no proof from that day,
+  by the names that proved it before, and logs an error that says which.
 - Reports arrive at any time, so in `src/run.ts` read the state and save it
   with no other wait in between, or one of them is lost.
 - The Container's run is over when it stops by itself, not when every zone has
