@@ -28,8 +28,8 @@ Container and what comes from a registry goes through the same checks.
   on. The Container's token is made for each run, and is no use after it.
 - **The site says when the numbers are the registry's own**, and shows proofs
   only if it gave us names.
-- **Zones below a TLD** may be reported on, and are kept. They are shown once
-  the rest of decision 0006 is built.
+- **Zones below a TLD** may be reported on, and are shown as decision 0006
+  has it.
 
 `/contribute` tells registries how to do this, and the other two ways.
 

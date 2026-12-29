@@ -1,6 +1,7 @@
 # 0006. Zones below a TLD
 
-- **Status:** Accepted (Joe, 25 December 2026); the first step is built
+- **Status:** Accepted (Joe, 25 December 2026); built, but for what
+  statements say of a zone
 - **Recorded:** 25 December 2026
 
 ## Decision
@@ -23,10 +24,22 @@ net.nz. A TLD's evidence can come from several zones, its own and those.
   that a private company sells names under, such as uk.com, stays out.
 
 The first step is the third point, for .ee and .pro, which we read already.
-The rest is built when a registry offers us the first such zone, so that it
-is tried on real data. A proof will then need one more link: the root zone,
-the TLD, then the zone. `src/proof.ts` goes from the root zone straight to
-the zone that it reads.
+The rest was built on 29 December 2026:
+
+- A proof goes through every zone from the root zone to the one that it is in.
+  The signature on a zone's DS records says which zone is above it, since that
+  need not be at the next label.
+- A TLD's page has the table of zones, and under it one grid that adds them
+  up. Its evidence is its own zone's, and each other zone's is on that zone's
+  page, at `/ds/zone/com.example`.
+- A pair's page lists zones, and counts TLDs.
+- A zone that a registry may report on (`reporters.json`) is one that we know
+  of, whether it is in `zones.json` or not. If our own
+  Container reads the TLD's zone, list the zone below it in `zones.json` too:
+  that is what leaves its DS records out of the TLD's totals.
+
+A registry's statement is still about a TLD, and is shown on that TLD's page
+alone. It can name a zone once a registry says something of one.
 
 ## Reason
 

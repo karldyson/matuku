@@ -66,12 +66,12 @@ const says = (tld: string, accepts: number[], refuses: number[]):
     quotation: "\u3042 <b>", lang: "ja", translation: "Yes & no" });
 
 async function make(options: { empty?: boolean; unread?: boolean;
-    statements?: Statement[] } = {}) {
+    statements?: Statement[]; below?: string[] } = {}) {
 	const { db, d1 } = await database();
 	const bucket = new MemoryBucket();
 	const store = new CloudStore(d1, bucket as unknown as R2Bucket);
 	const site = { DB: d1, BUCKET: bucket as unknown as R2Bucket,
-	    statements: options.statements ?? [] };
+	    statements: options.statements ?? [], below: options.below ?? [] };
 	const ask = (path: string, method = "GET", now?: number) => answer(
 	    new Request(`https://tldparams.org${path}`, { method }), site, now);
 	const get = async (path: string, now?: number) =>
@@ -1046,17 +1046,122 @@ test("a page kept in the cache is the one asked for", async () => {
 
 test("what a registry counts itself is shown as its own", async () => {
 	const { get, store } = await make();
-	await store.readings("2026-12-27", [report("nl", {}, "registry"),
-	    report("com.nl", { pairs: "15/2=9" }, "registry")]);
+	await store.readings("2026-12-27", [report("nl", {}, "registry")]);
 	assert.match(await get("/ds/tld/nl"),
 	    /Its registry counts these itself, and last told us on 27 December 2026\./);
 	assert.match(await get("/ds/tld/nl.txt"), /Its registry counts these itself/);
 	assert.equal(JSON.parse(await get("/ds/tld/nl.json")).source, "registry");
 	assert.doesNotMatch(await get("/ds/tld/com"), /counts these itself/);
-	// A zone below a TLD is kept, and not shown yet.
-	for (const path of ["/", "/ds.txt", "/ds.json", "/ds/algorithm/15"])
-		assert.doesNotMatch(await get(path), /com\.nl/);
-	assert.match(await get("/ds/algorithm/15.txt"), /not observed/i);
+});
+
+test("a TLD adds up its zones, and each has a page", async () => {
+	const { get, ask, store } = await make({ below: ["com.nl", "org.nl",
+	    "gov.nl", "co.zz"] });
+	await store.readings("2026-12-26", [report("com.nl", { delegations: 90,
+	    signed: 20, pairs: "13/2=9 8/2=4 5/2=70" }, "registry"),
+	    report("org.nl", { delegations: 50, signed: 6,
+		pairs: "13/2=6 5/2=1" }, "registry")]);
+	await store.readings("2026-12-27", [report("nl", { delegations: 100,
+	    signed: 30, pairs: "13/2=20 8/1=2" }),
+	    report("com.nl", { delegations: 1000, signed: 300,
+		pairs: "13/2=200 18/2=5" }, "registry")]);
+	const at = Date.parse("2026-12-27T08:00Z");
+	const proofOf = (tld: string, algorithm: number) =>
+	    ({ ...proof(at), tld, algorithm });
+	await store.proofs([proofOf("com.nl", 13)]);
+	await store.proofs([proofOf("com.nl", 18)]);
+
+	// One row, and once in every count.
+	const { table, tlds } = await listed(get, "/");
+	assert.equal(tlds.filter((t) => /nl$/.test(t!)).join(), "nl");
+	assert.match(rowOf(table, ">nl<"), /<td class="n">1,150</);
+	const front = JSON.parse(await get("/ds.json"));
+	assert.equal(front.pairs.find((p: any) => p.algorithm === 13).tlds, 3);
+	assert.equal(front.tldsRead, 3);
+	assert.equal(front.tlds.some((t: any) => t.tld.includes(".")), false);
+	assert.match(await get("/ds/algorithm/18"), /Seen in 2 of/);
+	assert.match(await get("/ds/tlds.txt"), /^nl +2026-12-27 +1150 +336 +5,8,13,18 +1,2$/m);
+
+	const nl = await get("/ds/tld/nl");
+	assert.match(nl, /We have read 3 of its 4 zones, last on 27 December 2026\. Its registry counts 2 of them itself\. They had 1,150 delegations, 336 of them signed\./);
+	const zones = nl.slice(nl.indexOf("Zone by zone"), nl.indexOf('class="key"'));
+	assert.deepEqual([...zones.matchAll(/<tr><th scope="row"><a href="([^"]+)"/g)]
+	    .map((m) => m[1]), ["#evidence", "/ds/zone/com.nl",
+	    "/ds/zone/org.nl", "/ds/zone/gov.nl"]);
+	// One that we know of and have not read is no information.
+	assert.match(rowOf(zones, ">gov.nl<"), /aria-label="no information"/);
+	assert.doesNotMatch(rowOf(zones, ">gov.nl<"), /not observed|seen/);
+	assert.match(rowOf(zones, ">org.nl<"), /<td class="n">50<td>2026-12-26/);
+	// The grid adds up those that have it now, and leads to a proof anywhere,
+	// or to the evidence.
+	const cell = (n: number) => rowOf(nl.slice(nl.indexOf('<table class="grid')),
+	    `href="/ds/algorithm/${n}"`);
+	assert.match(cell(13), /class="cell s6" href="\/ds\/proof\/com\.nl\/13-2"[^>]*>Seen<small>226</);
+	assert.match(cell(8), /class="cell denied s6" href="#p8-1"/);
+	assert.match(cell(5), /class="cell s6"[^>]*>Seen<small>1</);
+	// Seen only in COM.NL, on the day before.
+	assert.match(cell(8), /class="cell old" href="\/ds\/pair\/8-2" title="4 delegations on 26 /);
+	const evidence = nl.slice(nl.indexOf('id="evidence"'));
+	assert.match(evidence, /in the zone \.nl itself/);
+	assert.match(rowOf(evidence, 'id="p13-2"'), /class="num">20<[^]*No proof yet/);
+	assert.doesNotMatch(evidence, /18 N/);
+
+	const com = await get("/ds/zone/com.nl");
+	assert.match(com, /<h1>com\.nl<\/h1>\s+<p>Below <a href="\/ds\/tld\/nl">\.nl<\/a>\. 4 algorithms and 1 digest type seen\. Its registry counts these itself/);
+	assert.match(com, /It had 1,000 delegations, 300 of them signed/);
+	assert.doesNotMatch(com, /Zone by zone|Do you run/);
+	assert.match(com, /href="\/ds\/zone\/com\.nl\.txt"/);
+	assert.match(await get("/ds/zone/com.nl.txt"), /^18 +N<18> +2 +N<2> +5 /m);
+	assert.equal(JSON.parse(await get("/ds/zone/com.nl.json")).delegations, 1000);
+	const gov = await get("/ds/zone/gov.nl");
+	assert.match(gov, /We have no zone data for it\.<[^]*Do you run gov\.nl\?/);
+
+	assert.match(await get("/ds/tld/nl.txt"), /^gov\.nl +never +- +-$[^]*^com\.nl +18 +N<18> /m);
+	const json = JSON.parse(await get("/ds/tld/nl.json"));
+	assert.deepEqual(json.zones.map((z: any) => [z.zone, z.delegations,
+	    z.pairs.length]), [["nl", 100, 2], ["com.nl", 1000, 4],
+	    ["org.nl", 50, 2], ["gov.nl", null, 0]]);
+	assert.match(json.pairs.find((p: any) => p.algorithm === 18).proof.url,
+	    /\/ds\/proof\/com\.nl\/18-2\//);
+
+	// A pair's page has each zone, and counts TLDs.
+	const pair = await get("/ds/pair/13-2");
+	assert.match(pair, /Seen in 3 of the 3 TLDs read\./);
+	assert.deepEqual([...pair.matchAll(/<th scope="row"><a href="([^"]+)"/g)]
+	    .map((m) => m[1]), ["/ds/tld/com", "/ds/zone/com.nl", "/ds/tld/nl",
+	    "/ds/zone/org.nl", "/ds/tld/museum"]);
+	const proved = await get("/ds/proof/com.nl/13-2");
+	assert.match(proved, /The zone&#39;s own server at 192\.0\.2\.1/);
+	assert.equal((await ask("/ds/proof/com.nl/13-2/latest.json")).status, 200);
+	assert.equal((await ask("/ds/proof/com.nl/13-2.txt")).status, 200);
+
+	for (const bad of ["/ds/zone/nl", "/ds/zone/net.nl", "/ds/tld/com.nl",
+	    "/ds/zone/.nl", "/ds/tld/zz", "/ds/proof/org.nl/13-2"])
+		assert.equal((await ask(bad)).status, 404, bad);
+});
+
+test("a TLD may have zones of which we have read only some", async () => {
+	const { get, store } = await make({ below: ["org.com"] });
+	const com = await get("/ds/tld/com");
+	assert.match(com, /Zone last read on 27 December 2026\. It had/);
+	assert.match(com, /<h2>Evidence<\/h2>/);
+	assert.match(com, /Zone by zone[^]*org\.com[^]*aria-label="no information"/);
+	assert.doesNotMatch(await get("/"), /org\.com/);
+	// One read whose TLD's own zone is not.
+	await store.everyTld("2026-12-27", manyTlds("au"));
+	await store.readings("2026-12-27", [report("com.au",
+	    { delegations: 7, pairs: "13/2=3" }, "registry")]);
+	const au = await get("/ds/tld/au");
+	assert.match(au, /We have read 1 of its 2 zones, [^]*Its registry counts them itself\. They had 7 /);
+	assert.doesNotMatch(au, /Do you run|CZDS has never|id="evidence"/);
+	assert.match(rowOf((await listed(get, "/?name=au")).table, ">au<"),
+	    /<td class="n">7</);
+	// Nor is there evidence to lead to if its own zone has no DS records.
+	assert.doesNotMatch(au, /#evidence/);
+	await store.readings("2026-12-27", [report("au", { signed: 0,
+	    pairs: "" })]);
+	assert.match(await get("/ds/tld/au"), /We have read 2 of its 2 zones/);
+	assert.doesNotMatch(await get("/ds/tld/au"), /evidence"/);
 });
 
 test("a registry can read how to contribute", async () => {

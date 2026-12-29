@@ -25,7 +25,7 @@
  * the same address with .txt, and most have .json.
  */
 
-import { load, proofsOf, proofsOfPair, type Pair, type Value } from "./data.ts";
+import { tldOf, load, proofsOf, proofsOfPair, type Pair, type Value } from "./data.ts";
 import { decodeMessage } from "./dns/wire.ts";
 import { typeName } from "./dns/constants.ts";
 import { ICONS } from "./icons.ts";
@@ -43,6 +43,8 @@ export interface Site {
 	BUCKET: R2Bucket;
 	// Those of statements.json, but for the tests.
 	statements?: Statement[];
+	// The same for the zones below TLDs that we know of.
+	below?: string[];
 }
 
 // A proof as src/store.ts keeps it, with the DS and its signature in words.
@@ -75,13 +77,15 @@ type Form = keyof typeof TYPES;
 // The root zone is at addresses of its own, in case there is ever a TLD called
 // root.
 const TLD = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
+const BELOW = `(?:${TLD}\\.)+${TLD}`;
 const ROUTES = {
+	zone: new RegExp(`^/ds/zone/(${BELOW})$`),
 	tld: new RegExp(`^/ds/tld/(${TLD})$`),
 	value: /^\/ds\/(algorithm|digest)\/(0|[1-9]\d{0,2})$/,
 	pair: /^\/ds\/pair\/(0|[1-9]\d{0,2})-(0|[1-9]\d{0,2})$/,
-	proof: new RegExp(`^/ds/(?:proof/(${TLD})|root/proof)/` +
+	proof: new RegExp(`^/ds/(?:proof/(${TLD}|${BELOW})|root/proof)/` +
 	    "((?:0|[1-9]\\d{0,2})-(?:0|[1-9]\\d{0,2}))$"),
-	object: new RegExp(`^/ds/(?:proof/(${TLD})|root/proof)/` +
+	object: new RegExp(`^/ds/(?:proof/(${TLD}|${BELOW})|root/proof)/` +
 	    "((?:0|[1-9]\\d{0,2})-(?:0|[1-9]\\d{0,2}))/(first|latest)\\.json$"),
 };
 
@@ -184,7 +188,7 @@ async function get(url: URL, site: Site, now: number): Promise<Response> {
 	}
 	if (path === "/ds/root")
 		return oneTld(site, now, ROOT, form);
-	const tld = ROUTES.tld.exec(path);
+	const tld = ROUTES.tld.exec(path) ?? ROUTES.zone.exec(path);
 	if (tld !== null)
 		return oneTld(site, now, tld[1]!, form);
 	const value = ROUTES.value.exec(path);
@@ -225,12 +229,15 @@ const notYet = (form: Form): Response => missing(form, "Nothing yet",
 
 async function oneTld(site: Site, now: number, name: string, form: Form):
     Promise<Response> {
-	const data = await load(site.DB, now, name, site.statements);
+	const data = await load(site.DB, now, name, site.statements,
+	    site.below);
 	if (data === null)
 		return notYet(form);
 	const t = data.tlds[0];
 	if (t === undefined)
-		return missing(form, zoneName(name), "We know nothing of it: " +
+		return missing(form, zoneName(name), tldOf(name) !== name ?
+		    "We know nothing of it. It may not be a zone in which names " +
+		    "are registered." : "We know nothing of it: " +
 		    "either CZDS has never offered us its zone, and we have no " +
 		    "other way to read it, or there is no such TLD.");
 	const proofs = await proofsOf(site.DB, name);
@@ -278,7 +285,7 @@ async function stored(site: Site, key: string): Promise<Stored | null> {
 		`${r.name} ${r.ttl} IN ${typeName(r.type)} ${r.rdata}`) };
 }
 
-// Where the form goes: to the TLD's page, from what someone typed. It may
+// Where the form goes: to the page of the TLD, from what someone typed. It may
 // have a dot in front or behind, or be in its own script.
 function lookup(typed: string): Response {
 	const bare = typed.trim().replace(/^\.+|\.+$/g, "");

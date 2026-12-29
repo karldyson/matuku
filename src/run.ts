@@ -46,7 +46,7 @@ import { hashOf, newToken, REPORTERS, type Reporter } from
 import type { Transport } from "./dns/query.ts";
 import type { Store } from "./store.ts";
 import { belowVariable } from "./below.ts";
-import { ROOT, TRANSFERS, variable, type Transfer } from "./transfers.ts";
+import { TRANSFERS, variable, type Transfer } from "./transfers.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -367,9 +367,7 @@ export async function receive(world: World, hash: string, body: string):
 	}
 	if (run !== null && why !== null)
 		world.log("could not read a zone", { zone, why });
-	// Zones below a TLD wait for a proof with one more link (decision 0006).
-	if (why === null && report.counts!.candidates.length > 0 &&
-	    (zone === ROOT || !zone.includes("."))) {
+	if (why === null && report.counts!.candidates.length > 0) {
 		// While there is a run, minute() is called anyway.
 		if (run === null && world.unproved.length === 0)
 			await world.wake(MINUTE);

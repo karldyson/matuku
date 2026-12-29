@@ -26,7 +26,8 @@
 
 import { RESOLVER } from "./proof.ts";
 import { ROOT, TRANSFERS, type Transfer } from "./transfers.ts";
-import type { Data, Pair, Sighting, Tld, Value } from "./data.ts";
+import { key, tldOf, type Data, type Pair, type ProofRow, type Sighting,
+    type Tld, type Value } from "./data.ts";
 import type { Reason, Which } from "./iana.ts";
 import type { Stand, Statement } from "./statements.ts";
 
@@ -116,13 +117,13 @@ export function levels(v: Value): [string, string | null][] {
 
 // Whether we have no way to read a TLD's zone, and never have had.
 export const noData = (t: Tld): boolean => t.lastOffered === null &&
-    t.lastTried === null;
+    t.lastTried === null && t.lastRead === null;
 
 // What a TLD's page asks of its registry, if we have no zone data.
 // Joe chose this address for it (25 December 2026).
 export const CONTACT = "jabley@strandkip.nl";
 export const invitation = (tld: string): string[] => [
-    `If you run .${tld}, please help us to fill in this page. You can let us ` +
+    `If you run ${zoneName(tld)}, please help us to fill in this page. You can let us ` +
     "read the zone, or count it yourself and send us only the totals."];
 
 // How a registry can contribute: paragraphs, and commands or files to copy. In
@@ -190,8 +191,8 @@ export const CONTRIBUTE: { title: string; parts: Part[] }[] = [
 		"  dig @server \"$zone\" axfr |\n" +
 		"      python3 ds-report.py --zone \"$zone\" --skip $below " +
 		"--send token\ndone" },
-	    "We keep these from the first day, but the site does not show zones " +
-	    "below a TLD yet."] },
+	    "Each of them has a page here, and the TLD\u2019s own page adds them " +
+	    "up."] },
 ];
 
 // The same without the marks, for plain text.
@@ -243,8 +244,9 @@ export const speakOf = (data: Data, v: Value, stand: Stand): string[] =>
 export function zoneState(t: Tld, asked: string | null): string[] {
 	const said: string[] = [];
 	if (noData(t))
-		said.push("We have no zone data for it: CZDS has never offered " +
-		    "us its zone, and we have no other way to read it.");
+		said.push("We have no zone data for it" + (isBelow(t.tld) ? "." :
+		    ": CZDS has never offered us its zone, and we have no " +
+		    "other way to read it."));
 	else if (t.lastRead === null)
 		said.push("Its zone has not been read yet.");
 	else
@@ -252,6 +254,11 @@ export function zoneState(t: Tld, asked: string | null): string[] {
 		    "Its registry counts these itself, and last told us on " +
 		    `${inWords(t.lastRead)}.` :
 		    `Zone last read on ${inWords(t.lastRead)}.`);
+	return [...said, ...troubles(t, asked)];
+}
+
+function troubles(t: Tld, asked: string | null): string[] {
+	const said: string[] = [];
 	if (t.lastTried !== null && t.why !== null)
 		said.push(`On ${inWords(t.lastTried)} it could not be read.`);
 	if (asked !== null && t.source === "czds" && t.lastOffered !== null &&
@@ -260,6 +267,34 @@ export function zoneState(t: Tld, asked: string | null): string[] {
 		    `${inWords(t.lastOffered)}.`);
 	return said;
 }
+
+// Whether a TLD's page adds up what we have read in several zones, or in one
+// that is not its own.
+export const isSum = (data: Data): boolean =>
+    data.zones.some((z) => isBelow(z.tld) && z.lastRead !== null) &&
+    !isBelow(data.tlds[0]!.tld);
+
+// The same as zoneState() of what a TLD's or a zone's page is about, with how
+// many zones we have read.
+export function state(data: Data): string[] {
+	const t = data.tlds[0]!;
+	if (!isSum(data))
+		return zoneState(t, data.asked);
+	const read = data.zones.filter((z) => z.lastRead !== null);
+	const theirs = read.filter((z) => z.source === "registry").length;
+	return [`We have read ${count(read.length)} of its ${
+	    many(data.zones.length, "zone")}, last on ${inWords(t.lastRead!)}.`,
+	    ...(theirs === 0 ? [] : [theirs === read.length ?
+		"Its registry counts them itself." :
+		`Its registry counts ${count(theirs)} of them itself.`]),
+	    ...troubles(t, data.asked)];
+}
+
+// The proof to show for a pair in a TLD: its own zone's, or that of the largest
+// zone that has one.
+export const proofIn = (data: Data, proofs: ProofRow[], p: Pair):
+    ProofRow | undefined => data.zones.map((z) => proofs.find((r) =>
+	r.tld === z.tld && key(r) === key(p))).find((r) => r !== undefined);
 
 // The registry's offer of a zone that we read by transfer, whose licence may
 // want it to be credited.
@@ -271,17 +306,18 @@ export const offerWords = (x: Transfer): string =>
     (x.licence === undefined ? "" : `, under ${x.licence}`) + ".";
 
 // What to call a zone, and where its page and its proofs are.
-export const zoneName = (tld: string): string =>
-    tld === ROOT ? "The root zone" : `.${tld}`;
-export const zonePath = (tld: string): string =>
-    tld === ROOT ? "/ds/root" : `/ds/tld/${tld}`;
+export const isBelow = (zone: string): boolean => tldOf(zone) !== zone;
+export const zoneName = (zone: string): string => zone === ROOT ?
+    "The root zone" : isBelow(zone) ? zone : `.${zone}`;
+export const zonePath = (zone: string): string => zone === ROOT ?
+    "/ds/root" : `/ds/${isBelow(zone) ? "zone" : "tld"}/${zone}`;
 export const pairPath = (p: Pair): string =>
     `/ds/pair/${p.algorithm}-${p.digestType}`;
 
-// Where a pair is seen, those with most of it first. The root zone is there if
+// The zones in which a pair is seen, those with most of it first. The root zone is there if
 // it has it, and is not a TLD.
 export const whereSeen = (data: Data, p: Pair): Sighting[] =>
-    [...data.root?.sightings ?? [], ...data.sightings]
+    [...data.root?.sightings ?? [], ...data.byZone]
 	.filter((s) => s.algorithm === p.algorithm &&
 	    s.digestType === p.digestType)
 	.sort((a, b) => b.delegations - a.delegations ||
@@ -297,19 +333,16 @@ export const ruling = (data: Data, p: Pair): string => {
 // In how many TLDs a pair is seen.
 export function seenWords(data: Data, seen: Sighting[]): string {
 	const read = readTlds(data);
-	const n = seen.filter((s) => s.tld !== ROOT).length;
+	const n = new Set(seen.map((s) => tldOf(s.tld))
+	    .filter((t) => t !== ROOT)).size;
 	return `Seen in ${count(n)} of ${data.there === null ?
 	    `the ${many(read, "TLD")} read` : `the ${many(data.there, "TLD")
 	    }, of which we have read ${count(read)}`}${
-	    n < seen.length ? ", and in the root zone" : ""}.`;
+	    seen.some((s) => s.tld === ROOT) ? ", and in the root zone" : ""}.`;
 }
 
 export const proofPath = (tld: string, pair: string): string =>
     tld === ROOT ? `/ds/root/proof/${pair}` : `/ds/proof/${tld}/${pair}`;
-
-// Whether a pair was in the zone when it was last read.
-export const isCurrent = (s: Sighting, t: Tld): boolean =>
-    s.last === t.lastRead;
 
 export interface Tally extends Pair {
 	tlds: number;
@@ -340,8 +373,9 @@ export const readTlds = (data: Data): number =>
     data.tlds.filter((t) => t.lastRead !== null).length;
 
 // Where an answer came from.
-export const fromWhom = (server: string): string => server === RESOLVER ?
-    `The public resolver ${server}` : `The TLD's own server at ${server}`;
+export const fromWhom = (server: string, zone: string): string =>
+    server === RESOLVER ? `The public resolver ${server}` :
+    `The ${isBelow(zone) ? "zone" : "TLD"}'s own server at ${server}`;
 
 export type Passage = [string, string];
 
@@ -373,7 +407,10 @@ export const SOURCES: Passage = ["Where the data comes from",
     "read those once a day too: each one\u2019s page says so. The root zone is " +
     "one of them, but it is not counted as a TLD. A registry may also count its " +
     "own zone and send us the totals, and its page says that too. IANA\u2019s list says " +
-    "which TLDs there are."];
+    "which TLDs there are. Some registries register names in zones below their " +
+    "TLD too, such as com.example. A TLD counts once in every share, with all " +
+    "of its zones that we have read added up, and its page shows them one by " +
+    "one."];
 
 export const STATED: Passage = ["What a registry says",
     "Some registries say which algorithms and digest types they accept, in " +

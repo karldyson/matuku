@@ -28,7 +28,7 @@ import { proveAll, Prover, RESOLVER } from "../src/proof.ts";
 import type { Candidates, Report } from "../src/report.ts";
 import { report } from "./helpers.ts";
 import { CloudStore } from "../src/store.ts";
-import { dsFor, genKey, rd, T, world, Zone, type Key, type Server } from
+import { dsFor, genKey, rd, sign, T, world, Zone, type Key, type Server } from
     "./dns/world.ts";
 import { database, MemoryBucket } from "./helpers.ts";
 
@@ -135,6 +135,89 @@ test("the root zone's own delegations are proved, by a root server",
 	    [[".", "example", "valid"]]);
 	assert.deepEqual(proofs[0]!.answers.map((a) => [a.question, a.server]),
 	    [["example. IN SOA", rootHas], [". IN DNSKEY", RESOLVER]]);
+});
+
+// A zone below example, and one below that at two labels' distance.
+async function deep(options: { wrongKey?: boolean; gone?: boolean;
+    forged?: boolean; ownSigner?: boolean } = {}) {
+	const [rootKey, key, comKey, farKey] = await Promise.all(
+	    [13, 13, 13, 13].map((a) => genKey(a)));
+	type R = [string, number, number, Uint8Array][];
+	const zone = async (apex: string, k: Key, below: [string, Key][],
+	    more: R = []) => {
+		const records: R = [
+			[apex, T.SOA, 3600, rd.SOA("ns.example.", 1)],
+			[apex, T.NS, 3600, rd.NS("ns.example.")], ...more];
+		for (const [name, k] of below)
+			records.push([name, T.NS, 3600, rd.NS("ns.example.")],
+			    [name, T.DS, 3600, await dsFor(name, k)]);
+		const spec = { apex, keys: [k], records };
+		return new Zone(spec).sign(spec);
+	};
+	const a: R = [["ns.example.", T.A, 3600, rd.A(SERVER)]];
+	const far = "far.a.com.example.";
+	const zones = await Promise.all([
+		zone(".", rootKey!, [["example.", key!]], a),
+		zone("example.", key!, options.gone ? [] : [["com.example.",
+		    options.wrongKey ? farKey! : comKey!]], a),
+		zone("com.example.", comKey!, [[far, farKey!]],
+		    [["one.com.example.", T.NS, 3600, rd.NS("ns.example.")],
+		    ["one.com.example.", T.DS, 3600, ds(8, 2)]]),
+		zone(far, farKey!, [], [[`two.${far}`, T.NS, 3600,
+		    rd.NS("ns.example.")], [`two.${far}`, T.DS, 3600, ds(18, 2)]]),
+	]);
+	const now = Math.floor(Date.now() / 1000);
+	const set = `com.example./${T.DS}`;
+	const had = zones[1]!.rrsets.get(set)!;
+	// The DS is not the one that was signed, or COM.EXAMPLE signed its own.
+	if (options.forged) {
+		zones[2] = await zone("com.example.", farKey!, [[far, farKey!]]);
+		had[0]!.rdata = await dsFor("com.example.", farKey!);
+	}
+	if (options.ownSigner)
+		zones[1]!.sigs.set(set, [await sign(comKey!, "com.example.", T.DS,
+		    had, "com.example.", now - 60, now + 3600)]);
+	const { t, sent } = world({ [SERVER]: { zones: zones.slice(1) } }, zones);
+	t.tcpMany = (address, port, queries, ms) => Promise.all(queries.map(
+	    (q) => t.tcp(address, port, q, ms).catch((e: Error) => e)));
+	return { sent, prover: new Prover(t, [{ keyTag: rootKey!.tag,
+	    algorithm: 13, digestType: 2, digest: hex((await dsFor(".", rootKey!))
+		.slice(4)), validFrom: "2020-01-01T00:00:00+00:00" }]) };
+}
+
+test("a pair in a zone below a TLD is proved through every zone above it",
+    async () => {
+	const { prover, sent } = await deep();
+	const { proofs, failed } = await prover.prove("com.example",
+	    [want(8, 2, "one.com.example")], NONE);
+	assert.deepEqual(failed, []);
+	assert.equal(proofs[0]!.verdict, "valid");
+	assert.deepEqual(proofs[0]!.answers.map((a) => [a.question, a.server]),
+	    [["one.com.example. IN SOA", SERVER],
+	    ["com.example. IN DNSKEY", SERVER], ["com.example. IN DS", RESOLVER],
+	    ["example. IN DNSKEY", RESOLVER], ["example. IN DS", RESOLVER],
+	    [". IN DNSKEY", RESOLVER]]);
+	// A.COM.EXAMPLE is no zone, and the signature says so.
+	const far = await prover.prove("far.a.com.example",
+	    [want(18, 2, "two.far.a.com.example")], NONE);
+	assert.deepEqual(far.proofs[0]!.answers.map((a) => a.question).slice(1),
+	    ["far.a.com.example. IN DNSKEY", "far.a.com.example. IN DS",
+	    "com.example. IN DNSKEY", "com.example. IN DS",
+	    "example. IN DNSKEY", "example. IN DS", ". IN DNSKEY"]);
+	// What is above is asked for once.
+	assert.equal(sent.filter((s) => s.how === "doh" && s.name === "example." &&
+	    s.type === T.DNSKEY).length, 1);
+});
+
+test("a break anywhere in the chain proves nothing", async () => {
+	for (const options of [{ wrongKey: true }, { gone: true },
+	    { forged: true }, { ownSigner: true }]) {
+		const { prover } = await deep(options);
+		for (const zone of ["com.example", "far.a.com.example"])
+			await assert.rejects(prover.prove(zone,
+			    [want(18, 2, `two.${zone}`)], NONE),
+			    Error, JSON.stringify(options));
+	}
 });
 
 test("a name whose DS has gone is passed over", async () => {

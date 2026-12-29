@@ -29,9 +29,9 @@ import type { Stored } from "./site.ts";
 import { headed } from "./statements.ts";
 import { lastList, partName, problemName, summary, type Status } from "./status.ts";
 import { atTime, CONTACT, CONTRIBUTE, count, DRAFT, fromWhom, invitation, inWords, kindOf,
-    KINDS, levels, LICENCE, many, METHOD, noData, offerOf, offerWords, pairName, pairPath, PRIVATE_USE,
-    proofPath, readTlds, ruling, said, seenWords, unmarked,
-    SITE, speakOf, tally, whereSaid, whereSeen, why, zoneName, zonePath, zoneState } from "./words.ts";
+    KINDS, levels, LICENCE, many, METHOD, noData, isSum, offerOf, offerWords, pairName, pairPath, PRIVATE_USE,
+    proofIn, proofPath, readTlds, state, ruling, said, seenWords, unmarked,
+    SITE, speakOf, tally, whereSaid, whereSeen, why, zoneName, zonePath } from "./words.ts";
 
 // Columns lined up, the first to the left and the others too, with no
 // blanks at the ends of lines.
@@ -124,23 +124,30 @@ function statements(data: Data): string {
 }
 
 export function oneTld(data: Data, t: Tld, proofs: ProofRow[]): string {
-	const proved = new Map(proofs.map((p) => [key(p), p]));
+	const proved = new Map(proofs.map((p) => [`${p.tld} ${key(p)}`, p]));
 	const offer = offerOf(t);
+	// Which zone each line is about, if it could be more than one.
+	const summed = isSum(data);
+	const zone = (name: string) => summed ? [name] : [];
 	return `${zoneName(t.tld)}\n${SITE}${zonePath(t.tld)}\n\n` +
-	    wrap(zoneState(t, data.asked).join(" ")) + "\n" +
+	    wrap(state(data).join(" ")) + "\n" +
 	    statements(data) +
 	    (noData(t) ? invitation(t.tld).map((p) => `${wrap(p)}\n`).join("") +
 		`How to contribute: ${SITE}/contribute.txt\n${CONTACT}\n\n` : "") +
 	    (offer === null ? "" : `${wrap(offerWords(offer))}${offer.offered}\n\n`) +
-	    (data.sightings.length === 0 ? "Nothing observed.\n" :
-	    table([["ALG", "NAME", "DIGEST", "NAME", "DELEGATIONS", "FIRST",
-		"LAST", "PROOF", "PROPOSED"], ...data.sightings.map((s) => {
-		const p = proved.get(key(s));
-		return [...names(data, s), count(s.delegations), s.first, s.last,
+	    (data.zones.length < 2 ? "" : table([["ZONE", "LAST READ",
+		"DELEGATIONS", "SIGNED"], ...data.zones.map((z) => [z.tld,
+		z.lastRead ?? "never", String(z.delegations ?? "-"),
+		String(z.signed ?? "-")])]) + "\n") +
+	    (data.byZone.length === 0 ? "Nothing observed.\n" :
+	    table([[...zone("ZONE"), "ALG", "NAME", "DIGEST", "NAME", "DELEGATIONS", "FIRST",
+		"LAST", "PROOF", "PROPOSED"], ...data.byZone.map((s) => {
+		const p = proved.get(`${s.tld} ${key(s)}`);
+		return [...zone(s.tld), ...names(data, s), count(s.delegations), s.first, s.last,
 		    p === undefined ? "-" :
 		    new Date(p.lastAt).toISOString().slice(0, 10),
 		    verdict(data, s)];
-	    })])) + `\nProofs: ${SITE}${proofPath(t.tld, "ALG-DIGEST")}.txt\n` +
+	    })])) + `\nProofs: ${SITE}${proofPath(summed ? "ZONE" : t.tld, "ALG-DIGEST")}.txt\n` +
 	    TERMS_LINE;
 }
 
@@ -173,7 +180,7 @@ export function onePair(data: Data, p: Pair, proofs: Map<string, ProofRow>):
 	    data.registries.value("digests", p.digestType))}\n${SITE}${
 	    pairPath(p)}\n\n` + wrap(`${seen.length === 0 ? "Not observed." :
 	    seenWords(data, seen)} The proposed rules ${ruling(data, p)}`) + "\n" +
-	    (seen.length === 0 ? "" : table([["TLD", "DELEGATIONS", "FIRST",
+	    (seen.length === 0 ? "" : table([["ZONE", "DELEGATIONS", "FIRST",
 		"LAST", "PROOF"], ...seen.map((s) => {
 		const proof = proofs.get(s.tld);
 		return [s.tld, count(s.delegations), s.first, s.last,
@@ -186,7 +193,7 @@ export function proof(data: Data, tld: string, p: Pair, first: Stored,
     latest: Stored): string {
 	const { registries } = data;
 	const shown = (s: Stored, title: string) => `${title}: ${atTime(s.at)}\n` +
-	    `From: ${fromWhom(s.server)}\nVerdict: ${s.verdict}\n\n` +
+	    `From: ${fromWhom(s.server, tld)}\nVerdict: ${s.verdict}\n\n` +
 	    `${s.records.join("\n")}\n\n`;
 	return `${zoneName(tld)}: ${pairName(registries.value("algorithms", p.algorithm),
 	    registries.value("digests", p.digestType))}\n\n${
@@ -253,21 +260,26 @@ export function frontJson(data: Data): unknown {
 	    statements: data.statements };
 }
 
-const proofJson = (s: Sighting, p: ProofRow | undefined) =>
+const proofJson = (p: ProofRow | undefined) =>
     p === undefined ? null : { first: new Date(p.firstAt).toISOString(),
 	latest: new Date(p.lastAt).toISOString(), verdict: p.lastVerdict,
-	url: `${SITE}${proofPath(s.tld, key(s))}/latest.json` };
+	url: `${SITE}${proofPath(p.tld, key(p))}/latest.json` };
 
 export function oneTldJson(data: Data, t: Tld, proofs: ProofRow[]): unknown {
-	const proved = new Map(proofs.map((p) => [key(p), p]));
+	const summed = isSum(data);
 	return { ...about, ...t, offer: offerOf(t), statements: data.statements,
+	    ...(data.zones.length < 2 ? {} : { zones: data.zones.map((z) => ({
+		zone: z.tld, source: z.source, lastRead: z.lastRead,
+		delegations: z.delegations, signed: z.signed,
+		...(!summed ? {} : { pairs: data.byZone.filter((s) =>
+		    s.tld === z.tld).map(({ tld: _, ...rest }) => rest) }) })) }),
 	    pairs: data.sightings.map((s) => {
 		const { tld: _, ...rest } = s;
-		const p = proved.get(key(s));
+		const p = proofIn(data, proofs, s);
 		return { ...rest,
 		    proposed: data.registries.denies(s).length === 0 ? "accept" :
 			"deny",
-		    proof: proofJson(s, p) };
+		    proof: proofJson(p) };
 	}) };
 }
 
@@ -279,7 +291,7 @@ export function onePairJson(data: Data, p: Pair,
 	    proposed: data.registries.denies(p).length === 0 ? "accept" : "deny",
 	    seen: whereSeen(data, p).map((s) => ({ tld: s.tld, first: s.first,
 		last: s.last, delegations: s.delegations,
-		proof: proofJson(s, proofs.get(s.tld)) })) };
+		proof: proofJson(proofs.get(s.tld)) })) };
 }
 
 export function oneValueJson(data: Data, v: Value): unknown {
