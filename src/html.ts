@@ -24,7 +24,7 @@
  * through esc(): names and words from CZDS, IANA and the DNS are not ours.
  */
 
-import { key, typeOf, type Data, type Pair, type ProofRow, type Sighting,
+import { key, tldOf, typeOf, type Data, type Pair, type ProofRow, type Sighting,
     type Tld, type Value } from "./data.ts";
 import type { Which } from "./iana.ts";
 import type { Stored } from "./site.ts";
@@ -34,10 +34,10 @@ import { STYLE } from "./style.ts";
 import { ICON_LINKS } from "./icons.ts";
 import { ROOT } from "./transfers.ts";
 import { atTime, CONTACT, CONTRIBUTE, count, DRAFT, DRAFT_NAME, fromWhom, invitation,
-    inWords, isCurrent, KINDS, levels, LICENCE, many, METHOD, noData, offerOf,
-    offerWords, pairName, pairPath, POST_QUANTUM, PRIVATE_USE, proofPath, PROOFS, readTlds,
-    rough, said, share, ruling, seenWords, SOURCE, speakOf, tally, TERMS,
-    whereSaid, whereSeen, why, zoneName, zonePath, zoneState, type Passage } from "./words.ts";
+    inWords, isBelow, isSum, KINDS, levels, LICENCE, many, METHOD, noData, offerOf,
+    offerWords, pairName, pairPath, POST_QUANTUM, PRIVATE_USE, proofIn, proofPath, PROOFS, readTlds,
+    rough, said, share, state, ruling, seenWords, SOURCE, speakOf, tally, TERMS,
+    whereSaid, whereSeen, why, zoneName, zonePath, type Passage } from "./words.ts";
 
 export function esc(s: string): string {
 	return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -344,9 +344,11 @@ ${filtered(v) ? `<a class="button" href="${viewPath({ ...FIRST_VIEW,
 </form>`;
 }
 
-// A row for the root zone, and one for each TLD on the page, with a dot for
-// each value seen in it.
-function dots(data: Data, asked: View): string {
+// The columns of a table of dots, with a class for each: every value that the
+// proposed rules would accept, how many those are, and then those of these
+// sightings that they would deny.
+function columnsFor(data: Data, sightings: Sighting[]):
+    { columns: [Value, string][]; accepted: number } {
 	const algorithms = data.registries.accepted("algorithms");
 	const digests = data.registries.accepted("digests");
 	const [pq, others] = [true, false].map((q) => algorithms.filter(
@@ -356,12 +358,16 @@ function dots(data: Data, asked: View): string {
 	    ...others!.map((v) => [v, ""] as [Value, string]),
 	    ...digests.map((v) => [v, "d"] as [Value, string])];
 	const accepted = columns.length;
-	const sightings = [...data.root?.sightings ?? [], ...data.sightings];
 	for (const which of ["algorithms", "digests"] as const)
 		columns.push(...deniedIn(data, sightings, which)
 		    .map((v) => [v, which === "algorithms" ? "denied" :
 			short(v) === String(v.value) ? "d bare denied" :
 			"d denied"] as [Value, string]));
+	return { columns, accepted };
+}
+
+// The values seen in each zone or TLD, such as "algorithms13".
+function valuesIn(sightings: Sighting[]): Map<string, Set<string>> {
 	const seen = new Map<string, Set<string>>();
 	for (const s of sightings) {
 		let set = seen.get(s.tld);
@@ -370,6 +376,65 @@ function dots(data: Data, asked: View): string {
 		set.add(`algorithms${s.algorithm}`);
 		set.add(`digests${s.digestType}`);
 	}
+	return seen;
+}
+
+const valueColumns = (columns: [Value, string][]): string =>
+    columns.map(([v, c]) => {
+	// Three digits need room for the arrow beside them.
+	const all = `${c}${v.value > 99 ? " long" : ""}`.trim();
+	return all === "" ? "<col>" : `<col class="${all}">`;
+    }).join("");
+
+const overColumns = (all: number, accepted: number, before: number): string =>
+    all === accepted ? "" : `<tr class="over">${"<td>".repeat(before)}<th
+scope="colgroup" colspan="${accepted}">Would be accepted</th><th scope="colgroup"
+colspan="${all - accepted}" class="denied">Would be denied</th></tr>
+`;
+
+const valueLabel = (v: Value): string => v.which === "digests" ?
+    esc(short(v)).replace(/-/g, "-<wbr>") : String(v.value);
+
+// The zones of a TLD, with a dot for each value seen in each.
+function zoneTable(data: Data): string {
+	const { columns, accepted } = columnsFor(data, data.byZone);
+	const seen = valuesIn(data.byZone);
+	const sum = isSum(data);
+	return `<section>
+<h2>Zone by zone</h2>
+<p class="sub">Names are registered in each of these zones, and what is accepted
+may differ from one to another.</p>
+<div class="wide"><table class="lines dots zones">
+<colgroup><col class="name"><col class="size"><col class="day">${
+	    valueColumns(columns)}</colgroup>
+<thead>${overColumns(columns.length, accepted, 3)}<tr><th scope="col">Zone</th><th
+scope="col">Domains</th><th scope="col">Last read</th>${columns.map(([v]) =>
+	    `<th scope="col" title="${esc(v.name)}"><a href="${valuePath(v)}"><span>${
+	    valueLabel(v)}</span></a></th>`).join("")}</tr></thead>
+<tbody>
+${data.zones.map((z) => `<tr><th scope="row">${!isBelow(z.tld) ?
+	    (sum && z.lastRead !== null ? `<a href="#evidence">.${esc(z.tld)}</a>` :
+	    `.${esc(z.tld)}`) : tldLink(z.tld)}</th><td class="n">${
+	    z.delegations === null ? "" : count(z.delegations)}<td>${
+	    z.lastRead ?? ""}${columns.map(([v]) =>
+	    `<td${isDenied(v) ? ` class="denied"` : ""}>${mark(seen.get(z.tld)
+		?.has(v.which + v.value) ?? false, undefined, z.lastRead === null)}`)
+	    .join("")}</tr>`).join("\n")}
+</tbody></table></div>
+<p class="key" aria-hidden="true"><span><i></i>Seen</span>
+<span class="denied"><i></i>Seen, but would be denied</span>
+<span><b></b>Not observed</span>
+<span><span class="gap"></span>No information</span></p>
+</section>
+`;
+}
+
+// A row for the root zone, and one for each TLD on the page, with a dot for
+// each value seen in it.
+function dots(data: Data, asked: View): string {
+	const sightings = [...data.root?.sightings ?? [], ...data.sightings];
+	const { columns, accepted } = columnsFor(data, sightings);
+	const seen = valuesIn(sightings);
 	const said = stands(data.statements);
 	const id = (v: Value) => `${v.which[0]}${v.value}`;
 	// A value with no column is nothing to sort by.
@@ -386,8 +451,7 @@ function dots(data: Data, asked: View): string {
 		    other: on && !view.other, page: 1 })}"><span>${label}</span></a></th>`;
 	};
 	const head = heading("tld", "TLD") + heading("domains", "Domains") +
-	    columns.map(([v]) => heading(id(v), v.which === "digests" ?
-		esc(short(v)).replace(/-/g, "-<wbr>") : String(v.value), v.name))
+	    columns.map(([v]) => heading(id(v), valueLabel(v), v.name))
 		.join("");
 
 	// What each TLD is sorted by. Equal ones have the largest first.
@@ -446,15 +510,8 @@ function dots(data: Data, asked: View): string {
 script has to be the whole name.` : ""}</p>`;
 	return `${filter(view)}
 <div class="wide"><table class="lines dots">
-<colgroup><col class="name"><col class="size">${columns.map(([v, c]) => {
-		// Three digits need room for the arrow beside them.
-		const all = `${c}${v.value > 99 ? " long" : ""}`.trim();
-		return all === "" ? "<col>" : `<col class="${all}">`;
-	}).join("")}</colgroup>
-<thead>${columns.length === accepted ? "" : `<tr class="over"><td><td><th
-scope="colgroup" colspan="${accepted}">Would be accepted</th><th scope="colgroup"
-colspan="${columns.length - accepted}" class="denied">Would be denied</th></tr>
-`}<tr>${head}</tr></thead>
+<colgroup><col class="name"><col class="size">${valueColumns(columns)}</colgroup>
+<thead>${overColumns(columns.length, accepted, 2)}<tr>${head}</tr></thead>
 <tbody>
 ${rows}
 </tbody></table></div>
@@ -555,7 +612,10 @@ const evidenceOf = (s: Sighting, p: ProofRow | undefined): string =>
 
 export function oneTld(data: Data, t: Tld, proofs: ProofRow[]): string {
 	const found = new Map(data.sightings.map((s) => [key(s), s]));
-	const proved = new Map(proofs.map((p) => [key(p), p]));
+	const own = data.byZone.filter((s) => s.tld === t.tld);
+	const proved = new Map(proofs.filter((p) => p.tld === t.tld)
+	    .map((p) => [key(p), p]));
+	const summed = isSum(data);
 	const { registries } = data;
 	const cell = (a: Value, d: Value) => {
 		const k = `${a.value}-${d.value}`;
@@ -563,18 +623,20 @@ export function oneTld(data: Data, t: Tld, proofs: ProofRow[]): string {
 		const no = isDenied(a, d);
 		if (s === undefined)
 			return t.lastRead === null ? GAP : NOT_OBSERVED;
-		const inside = isCurrent(s, t) ?
+		const p = proofIn(data, proofs, s);
+		const inside = s.current ?
 		    `Seen<small>${rough(s.delegations)}</small>` :
 		    `Seen<small class="full">until ${inWords(s.last)}</small>`;
-		return `<a class="cell ${no ? "denied " : ""}${isCurrent(s, t) ? "s6" : "old"}" href="${
-		    proved.has(k) ? esc(proofPath(t.tld, k)) : `#p${k}`
+		return `<a class="cell ${no ? "denied " : ""}${s.current ? "s6" : "old"}" href="${
+		    esc(p !== undefined ? proofPath(p.tld, k) :
+			own.some((o) => key(o) === k) ? `#p${k}` : pairPath(s))
 		    }" title="${many(s.delegations, "delegation")} on ${
 		    inWords(s.last)}">${inside}</a>`;
 	};
 	const offer = offerOf(t);
 	const distinct = (f: (s: Sighting) => number) =>
 	    new Set(data.sightings.map(f)).size;
-	const evidence = data.sightings.map((s) => {
+	const evidence = own.map((s) => {
 		const p = proved.get(key(s));
 		return `<tr id="p${key(s)}"><th scope="row"><a href="${
 		    pairPath(s)}">${esc(pairName(
@@ -590,28 +652,31 @@ ${statement(data, s)}
 `).join("");
 	return page({ title: `${zoneName(t.tld)} on tldparams`, path: zonePath(t.tld),
 	    fresh: data.fresh, body: `<div class="title"><h1>${esc(zoneName(t.tld))}</h1>
-<p>${data.sightings.length === 0 ? "" : `${many(distinct((s) => s.algorithm),
+<p>${isBelow(t.tld) ? `Below <a href="${
+	    esc(zonePath(tldOf(t.tld)))}">${esc(zoneName(tldOf(t.tld)))}</a>. ` : ""}${data.sightings.length === 0 ? "" : `${many(distinct((s) => s.algorithm),
 	    "algorithm")} and ${many(distinct((s) => s.digestType),
-	    "digest type")} seen. `}${zoneState(t, data.asked).join(" ")}${
-	    t.delegations === null ? "" : ` It had ${many(t.delegations,
+	    "digest type")} seen. `}${esc(state(data).join(" "))}${
+	    t.delegations === null ? "" : ` ${summed ? "They" : "It"} had ${many(t.delegations,
 	    "delegation")}, ${count(t.signed ?? 0)} of them signed.`}</p>${offer === null ? "" : `
 <p>${esc(offerWords(offer)).replace(esc(offer.by),
 	    `<a href="${esc(offer.offered)}">${esc(offer.by)}</a>`)}</p>`}</div>
 ${noData(t) ? `${stated}<section class="invite">
-<h2>Do you run .${esc(t.tld)}?</h2>
+<h2>Do you run ${esc(zoneName(t.tld))}?</h2>
 ${invitation(t.tld).map((p) => `<p>${esc(p)}</p>`).join("\n")}
 <p><a class="button" href="/contribute">How to contribute</a></p>
 <p><a href="mailto:${CONTACT}?subject=${
-	    encodeURIComponent(`Zone data for .${t.tld}`)}">Write to Joe</a>
+	    encodeURIComponent(`Zone data for ${zoneName(t.tld)}`)}">Write to Joe</a>
 ${CONTACT}</p>
 </section>
-` : ""}${t.lastRead === null && data.statements.length > 0 ? "" : `<section>
+` : ""}${data.zones.length > 1 ? zoneTable(data) : ""}${
+	    t.lastRead === null && data.statements.length > 0 ? "" : `<section>
 ${t.lastRead === null ? "" : `<p class="sub">Numbers are delegations with
-each pair when the zone was last read. Follow one to its proof.</p>`}
+each pair when the ${summed ? `zones were last read, added up. Follow one to a
+proof.` : `zone was last read. Follow one to its proof.`}</p>`}
 ${grid(data, cell)}
 </section>
-`}${noData(t) ? "" : stated}${data.sightings.length === 0 ? "" : `<section>
-<h2>Evidence</h2>
+`}${noData(t) ? "" : stated}${own.length === 0 ? "" : `<section id="evidence">
+<h2>Evidence${summed ? ` in the zone .${esc(t.tld)} itself` : ""}</h2>
 <div class="wide"><table class="lines"><thead><tr><th scope="col">Algorithm and
 digest type</th>${EVIDENCE}</tr></thead><tbody>
 ${evidence}
@@ -643,7 +708,7 @@ ${seen.length === 0 ? "" : `<section>
 <h2>Where it is seen</h2>
 <p class="sub">Each proof is a signed answer from the DNS, with one domain name
 that has this pair.</p>
-<div class="wide"><table class="lines"><thead><tr><th scope="col">TLD</th>${
+<div class="wide"><table class="lines"><thead><tr><th scope="col">Zone</th>${
 	    EVIDENCE}</tr></thead><tbody>
 ${seen.map((s) => `<tr><th scope="row">${tldLink(s.tld)}</th>${
 	    evidenceOf(s, proofs.get(s.tld))}</tr>`).join("\n")}
@@ -716,7 +781,7 @@ export function proof(data: Data, tld: string, p: Pair, first: Stored,
 	const shown = (s: Stored, title: string, which: string) => `<section>
 <div class="pair"><h2>${title}: ${atTime(s.at)}</h2><a
   href="${path}/${which}.json">Every answer, as received</a></div>
-<p class="sub">${esc(fromWhom(s.server))} said that ${esc(s.name)} has this DS
+<p class="sub">${esc(fromWhom(s.server, tld))} said that ${esc(s.name)} has this DS
 record. ${s.verdict === "valid" ? `The answer validated from the root
 zone&#8217;s keys.` : `A signature on the way has an algorithm that we cannot
 check, so we do not know that the answer is valid.`}</p>
@@ -753,8 +818,8 @@ ${CONTRIBUTE.map(({ title, parts }) => `<h2>${esc(title)}</h2>${parts.map((p) =>
 
 export function status(s: Status): string {
 	const link = (zone: string | null, name: string) =>
-	    // CZDS has no page here, and nor do zones below a TLD yet.
-	    zone === null || (zone !== ROOT && zone.includes(".")) ? esc(name) :
+	    // CZDS has no page here.
+	    zone === null ? esc(name) :
 	    `<a href="${esc(zonePath(zone))}">${esc(name)}</a>`;
 	return page({ title: "Status of tldparams", path: "/status",
 	    body: `<div class="title"><h1 class="small">Status</h1></div>

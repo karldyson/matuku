@@ -41,7 +41,7 @@ import { algorithmKnown, dsMatches, KeyCache, lowerName, ownerOf,
 import { RESOLVERS, type Transport } from "./dns/query.ts";
 import { isCloudflare } from "./dns/reach.ts";
 import { TRUST_ANCHORS, type TrustAnchor } from "./dns/registry.ts";
-import { decodeMessage, encodeQuery, parseName, type Message } from
+import { decodeMessage, encodeQuery, nameText, parseName, type Message } from
     "./dns/wire.ts";
 import { unread, type Candidates, type Report } from "./report.ts";
 import type { Store } from "./store.ts";
@@ -66,6 +66,7 @@ export interface Received {
 }
 
 export interface Proof {
+	// The zone: a TLD, one below a TLD, or the root zone.
 	tld: string;
 	algorithm: number;
 	digestType: number;
@@ -74,8 +75,9 @@ export interface Proof {
 	// "valid", or "unsupported" if a signature on the way has an
 	// algorithm that cannot be checked here.
 	verdict: Verdict;
-	// The one with the DS, then the DNSKEY and DS of the TLD, then the
-	// root's DNSKEY. A proof from the root zone has only the first and last.
+	// The one with the DS, then the DNSKEY and DS of the zone, and of each
+	// zone above it, and last the root's DNSKEY. A proof from the root zone
+	// has only the first and last.
 	answers: Received[];
 }
 
@@ -86,11 +88,12 @@ export type Verdict = "valid" | "unsupported";
 class NoProof extends Error {
 }
 
-// Makes proofs, for one run. It holds the root's keys.
+// Makes proofs, for one run. It holds the root's keys, and those of zones that
+// have others below them.
 export class Prover {
 	t: Transport;
 	cache = new KeyCache();
-	root: Promise<Keys> | null = null;
+	above = new Map<string, Promise<Keys>>();
 	anchors: TrustAnchor[];
 
 	// The anchors are IANA's, but for the tests.
@@ -226,30 +229,51 @@ export class Prover {
 		    at: this.t.now(), response };
 	}
 
-	// The TLD's keys, from its DNSKEY answer, once they are proven by
-	// its DS in the root zone.
+	// A zone's keys, from its DNSKEY answer, once they are proven by its DS
+	// in the zone above. That is the root zone for a TLD, but for one below
+	// a TLD it need not be at the next label up, so the DS's signer says
+	// which it is. A wrong signer proves nothing, since its own keys are
+	// proven in the same way.
 	private async keys(tld: string, dnskey: Received | Error):
 	    Promise<Keys> {
-		const root = await this.trustedRoot();
 		const zone = lowerName(parseName(tld));
 		const ds = await this.resolve(tld, DS);
-		const above = await this.check(ds, zone, DS, [], root);
+		const up = signerOf(ds, zone);
+		const parent = await this.keysAbove(up);
+		const above = await this.check(ds, zone, DS, up, parent);
 		const anchors = rdatas(ds, zone, DS).map(parseDS)
 		    .filter((d) => d !== null);
 		const own = await this.trust(dnskey, zone, async (k) =>
 		    (await Promise.all(anchors.map((d) =>
 			dsMatches(zone, d, k)))).includes(true));
-		return { keys: own.keys, verdict: worse(root.verdict,
+		return { keys: own.keys, verdict: worse(parent.verdict,
 		    worse(above, own.verdict)),
-		    answers: [dnskey as Received, ds, ...root.answers] };
+		    answers: [dnskey as Received, ds, ...parent.answers] };
+	}
+
+	// The keys of a zone with others below it, which are asked for once.
+	private keysAbove(zone: Name): Promise<Keys> {
+		if (zone.length === 0)
+			return this.trustedRoot();
+		const name = nameText(zone);
+		return this.once(name, async () => this.keys(name,
+		    await this.resolve(name, DNSKEY_TYPE)));
+	}
+
+	private once(name: string, get: () => Promise<Keys>): Promise<Keys> {
+		let keys = this.above.get(name);
+		if (keys === undefined) {
+			keys = get().catch((e) => {
+				this.above.delete(name);
+				throw e;
+			});
+			this.above.set(name, keys);
+		}
+		return keys;
 	}
 
 	private trustedRoot(): Promise<Keys> {
-		this.root ??= this.rootKeys().catch((e) => {
-			this.root = null;
-			throw e;
-		});
-		return this.root;
+		return this.once(".", () => this.rootKeys());
 	}
 
 	private async rootKeys(): Promise<Keys> {
@@ -451,6 +475,19 @@ function rdatas(answer: Received | Error, name: Name, type: number):
 		throw new NoProof("no answer");
 	return records(answer, type).filter((r) => r.wire !== undefined &&
 	    sameName(ownerOf(r), name)).map((r) => r.wire!);
+}
+
+// The zone that signed a name's DS records, which has to be above the name.
+function signerOf(answer: Received, name: Name): Name {
+	for (const rr of records(answer, RRSIG)) {
+		const sig = rr.wire === undefined || !sameName(ownerOf(rr), name) ?
+		    null : parseRRSIG(rr.wire);
+		if (sig?.typeCovered === DS && sig.signer.length < name.length &&
+		    sameName(name.slice(name.length - sig.signer.length),
+			sig.signer))
+			return lowerName(sig.signer);
+	}
+	throw new NoProof("no signature on the zone's DS");
 }
 
 // The names in an order that has nothing to do with the alphabet, and is

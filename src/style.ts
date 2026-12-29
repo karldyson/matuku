@@ -148,6 +148,12 @@ table { border-collapse: separate; border-spacing: 0; width: 100% }
 .dots .long, .dots .d.long { width: 31px }
 .dots .name { width: 112px }
 .dots .size { width: 116px }
+.dots .day { width: 96px }
+.zones td:nth-child(3) { font-size: 14px; white-space: nowrap }
+.zones thead th:nth-child(-n+3) { font-size: 14px; font-weight: 400;
+  padding-bottom: 8px }
+.dots.zones .over th { white-space: normal }
+.dots.zones tbody th:first-child { font-size: 15px }
 .dots th, .dots td { padding: 0 2px; height: 44px; text-align: center;
   vertical-align: middle }
 .dots thead th { height: auto; padding: 0; font-weight: 600;
@@ -260,6 +266,7 @@ footer p { margin-top: 12px; max-width: 76ch }
   .alg span { font-size: 13px; line-height: 1.2 }
   .brief { display: inline }
   .dots .name { width: 112px }
+  .zones .name { width: 128px }
   .dots col { width: 40px }
   .dots .d { width: 56px }
   .dots .d.bare, .dots .long, .dots .d.long { width: 40px }

@@ -27,6 +27,7 @@
  */
 
 import list from "../zones.json" with { type: "json" };
+import { REPORTERS } from "./reporters.ts";
 
 export interface Below {
 	tld: string;
@@ -39,6 +40,12 @@ export const BELOW: Below[] = list;
 
 const LABEL = "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?";
 const NAME = new RegExp(`^${LABEL}\\.${LABEL}$`);
+
+// Every zone below a TLD that we know of: those, and any that a registry may
+// report on. We may have no data for them.
+export const KNOWN_BELOW: string[] = [...new Set([
+    ...BELOW.flatMap((b) => b.zones),
+    ...REPORTERS.flatMap((r) => r.zones).filter((z) => z.includes("."))])];
 
 // Why an entry is not one that we can use, or null.
 export function wrongBelow(b: Below): string | null {

@@ -25,6 +25,7 @@
  * and digest type have been seen where.
  */
 
+import { KNOWN_BELOW } from "./below.ts";
 import { dayOf } from "./offers.ts";
 import { FIRST_HOUR, MAX_RUN } from "./run.ts";
 import { TLD_TYPES } from "./tlds.ts";
@@ -56,7 +57,13 @@ export interface Sighting extends Pair {
 	first: string;
 	last: string;
 	delegations: number;
+	// Whether it was there when the zone was last read.
+	current: boolean;
 }
+
+// The TLD that a zone is, or is below.
+export const tldOf = (zone: string): string => zone === ROOT ? ROOT :
+    zone.slice(zone.lastIndexOf(".") + 1);
 
 // What kind a TLD is, by IANA's root zone database. Special ones are neither
 // ccTLDs nor gTLDs: arpa, and the root zone itself. src/tlds.ts has only what
@@ -69,6 +76,7 @@ export function typeOf(tld: string): "cc" | "g" | "special" {
 	return type === "cc" ? "cc" : type === "generic" ? "g" : "special";
 }
 
+// A TLD, or a zone.
 export interface Tld {
 	tld: string;
 	// By CZDS. Null if it never has been.
@@ -90,6 +98,8 @@ export interface Tld {
 }
 
 export interface ProofRow extends Pair {
+	// The zone.
+	tld: string;
 	firstAt: number;
 	firstVerdict: string;
 	lastAt: number;
@@ -141,8 +151,15 @@ export interface Data {
 	there: number | null;
 	// Every TLD, whether we have its zone or not. The root zone is not one,
 	// and so is counted with none of them, unless it is the one asked for.
+	// Each stands for its own zone and those below it in which names are
+	// registered: the domains are added up, and a pair is seen if it is in any
+	// (decision 0006). Asked for a zone below a TLD, this has that alone.
 	tlds: Tld[];
 	sightings: Sighting[];
+	// The same, zone by zone. A TLD's own comes first, and then the largest.
+	// The zones below a TLD that we only know of are there if it is asked for.
+	zones: Tld[];
+	byZone: Sighting[];
 	root: { zone: Tld; sightings: Sighting[] } | null;
 	// What registries say, of all the TLDs or of the one asked for.
 	statements: Statement[];
@@ -180,12 +197,70 @@ export function freshIn(zones: Tld[], asked: string | null,
 	return Math.ceil(Math.max(at - now, SOONEST) / 1000);
 }
 
-// What there is about all the TLDs, or about one. Null if IANA's registries
+// A zone that we know nothing of.
+const unknown = (tld: string): Tld => ({ tld, firstOffered: null,
+    lastOffered: null, source: "czds", firstRead: null, lastRead: null,
+    delegations: null, signed: null, lastTried: null, why: null, after: null });
+
+// The first and the last of some days.
+const least = (days: string[]): string => [...days].sort()[0]!;
+const most = (days: string[]): string => [...days].sort().at(-1)!;
+const sum = (list: number[]): number => list.reduce((a, b) => a + b, 0);
+
+function grouped<T>(list: T[], by: (x: T) => string): T[][] {
+	const all = new Map<string, T[]>();
+	for (const x of list) {
+		const mine = all.get(by(x));
+		if (mine === undefined)
+			all.set(by(x), [x]);
+		else
+			mine.push(x);
+	}
+	return [...all.values()];
+}
+
+// One entry for each TLD, from its own zone and those below it. How it is
+// offered and read is its own zone's.
+export function rollUp(zones: Tld[]): Tld[] {
+	return grouped(zones, (z) => tldOf(z.tld)).map((mine) => {
+		const tld = tldOf(mine[0]!.tld);
+		const own = mine.find((z) => z.tld === tld) ?? unknown(tld);
+		const read = mine.filter((z) => z.lastRead !== null);
+		return read.length === 0 ? own : { ...own,
+		    firstRead: least(read.map((z) => z.firstRead!)),
+		    lastRead: most(read.map((z) => z.lastRead!)),
+		    delegations: sum(read.map((z) => z.delegations!)),
+		    signed: sum(read.map((z) => z.signed ?? 0)) };
+	}).sort((a, b) => a.tld < b.tld ? -1 : 1);
+}
+
+// The same for what was seen. A pair that is now in some of the zones has only
+// those delegations; one that is in none has the last ones there were.
+export function rollUpSeen(seen: Sighting[]): Sighting[] {
+	return grouped(seen, (s) => `${tldOf(s.tld)} ${key(s)}`).map((mine) => {
+		const last = most(mine.map((s) => s.last));
+		const current = mine.filter((s) => s.current);
+		return { ...mine[0]!, tld: tldOf(mine[0]!.tld),
+		    first: least(mine.map((s) => s.first)), last,
+		    current: current.length > 0,
+		    delegations: sum((current.length > 0 ? current :
+			mine.filter((s) => s.last === last))
+			.map((s) => s.delegations)) };
+	});
+}
+
+// Of rows for zones, those of a TLD with the zones below it, or of the one zone
+// that is asked for: a condition with one parameter.
+const zonesOf = (column: string): string => `(${column} = ?1 OR
+    (?1 NOT LIKE '%.%' AND substr(${column}, -length(?1) - 1) = '.' || ?1))`;
+
+// What there is about all the TLDs, or about one, or about a zone below one.
+// Null if IANA's registries
 // have never been fetched, without which nothing can be said.
 export async function load(db: D1Database, now: number, tld?: string,
-    statements = STATEMENTS): Promise<Data | null> {
+    statements = STATEMENTS, below = KNOWN_BELOW): Promise<Data | null> {
 	const [only, args] = tld === undefined ? ["", []] :
-	    ["WHERE z.tld = ?", [tld]];
+	    [`WHERE ${zonesOf("z.tld")}`, [tld]];
 	const [registries, days, tlds, sightings] = await db.batch<any>([
 		// SQLite takes parsed from the row that has the maximum.
 		db.prepare(`SELECT name, parsed, max(last_seen) FROM registries
@@ -225,14 +300,23 @@ export async function load(db: D1Database, now: number, tld?: string,
 	if (!parsed.algorithms || !parsed.digests)
 		return null;
 	const zones: Tld[] = tlds!.results;
-	const seen: Sighting[] = sightings!.results;
+	const lastRead = new Map(zones.map((z) => [z.tld, z.lastRead]));
+	const seen: Sighting[] = sightings!.results.map(
+	    (s: Omit<Sighting, "current">) => ({ ...s,
+		current: s.last === lastRead.get(s.tld) }));
 	const asked: string | null = days!.results[0]?.asked ?? null;
 	const root = tld === undefined ? zones.find((t) => t.tld === ROOT) :
 	    undefined;
-	// Nor are zones below a TLD, such as com.example, which registries may
-	// report on. They are kept, and not shown yet (decision 0006).
 	const counted = <T extends { tld: string }>(list: T[]): T[] =>
-	    tld !== undefined ? list : list.filter((x) => !x.tld.includes("."));
+	    list.filter((x) => tld !== undefined || x.tld !== ROOT);
+	const byZone = counted(seen);
+	const one = tld !== undefined && tldOf(tld) !== tld;
+	const known = below.filter((z) => !lastRead.has(z) && (z === tld ||
+	    (tldOf(z) === tld && zones.length > 0))).map(unknown);
+	const all = [...counted(zones), ...known].sort((a, b) =>
+	    Number(b.tld === tld) - Number(a.tld === tld) ||
+	    (b.delegations ?? -1) - (a.delegations ?? -1) ||
+	    (a.tld < b.tld ? -1 : 1));
 	return {
 		registries: new Registries(JSON.parse(parsed.algorithms),
 		    JSON.parse(parsed.digests)),
@@ -240,7 +324,9 @@ export async function load(db: D1Database, now: number, tld?: string,
 		there: days!.results[0]?.there || null,
 		fresh: freshIn(zones, asked, days!.results[0]?.askedAt ?? 0,
 		    now),
-		tlds: counted(zones), sightings: counted(seen),
+		tlds: one ? all : rollUp(all),
+		sightings: one ? byZone : rollUpSeen(byZone),
+		zones: all, byZone,
 		root: root === undefined ? null : { zone: root,
 		    sightings: seen.filter((s) => s.tld === ROOT) },
 		statements: statements.filter((s) => tld === undefined ||
@@ -248,18 +334,20 @@ export async function load(db: D1Database, now: number, tld?: string,
 	};
 }
 
+// The proofs of a TLD, with the zones below it, or of one of those.
 export async function proofsOf(db: D1Database, tld: string):
     Promise<ProofRow[]> {
 	return (await db.prepare(`
-		SELECT algorithm, digest_type AS digestType,
+		SELECT tld, algorithm, digest_type AS digestType,
 		    first_at AS firstAt, first_verdict AS firstVerdict,
 		    last_at AS lastAt, last_server AS lastServer,
 		    last_verdict AS lastVerdict
-		FROM proofs WHERE tld = ? ORDER BY algorithm, digest_type`)
+		FROM proofs WHERE ${zonesOf("tld")}
+		ORDER BY tld, algorithm, digest_type`)
 	    .bind(tld).all<ProofRow>()).results;
 }
 
-// The proofs of one pair, by TLD.
+// The proofs of one pair, by zone.
 export async function proofsOfPair(db: D1Database, p: Pair):
     Promise<Map<string, ProofRow>> {
 	const rows = (await db.prepare(`
@@ -269,8 +357,8 @@ export async function proofsOfPair(db: D1Database, p: Pair):
 		    last_verdict AS lastVerdict
 		FROM proofs WHERE algorithm = ? AND digest_type = ?`)
 	    .bind(p.algorithm, p.digestType)
-	    .all<ProofRow & { tld: string }>()).results;
-	return new Map(rows.map(({ tld, ...row }) => [tld, row]));
+	    .all<ProofRow>()).results;
+	return new Map(rows.map((row) => [row.tld, row]));
 }
 
 export const key = (p: Pair): string => `${p.algorithm}-${p.digestType}`;

@@ -429,11 +429,12 @@ test("a registry's names are looked up with no run to wait for", async () => {
 	    sha256: await hashOf(token) }];
 	const named = (zone: string) => posted(zone, { ds: [{ algorithm: 13,
 	    digest_type: 2, delegations: 1, examples: [`a.${zone}.`] }] });
-	// Those below a TLD wait for decision 0006.
-	await fake.post(token, named("com.example"));
 	assert.equal(fake.alarm, null);
-	await fake.post(token, named("example"));
+	// Those in zones below a TLD too.
+	await fake.post(token, named("com.example"));
 	assert.equal(fake.unproved.length, 1);
+	await fake.post(token, named("example"));
+	assert.equal(fake.unproved.length, 2);
 	assert.notEqual(fake.alarm, null);
 	assert.equal(fake.stops, 0);
 });

@@ -141,8 +141,9 @@ than the evidence shows.
   person's name (Joe, 25 December 2026).
 - Zones below a TLD (Joe, 25 December 2026, decision 0006): com.br, co.uk
   and net.nz are zones of their own, but co.jp is not: its names are in jp,
-  as state.mn.us is in us. So far we only leave the records for such zones
-  out of their TLD's totals; the rest waits for the first one we can read.
+  as state.mn.us is in us. `load()` in `src/data.ts` adds a TLD's zones up:
+  `tlds` and `sightings` are by TLD, `zones` and `byZone` by zone. Count TLDs
+  from the first two, or a TLD counts more than once.
 - Every collector, ours or a registry's, runs the same script and posts the
   same report (Joe, 28 December 2026, decision 0007). Registries read the
   script before they run it: keep it short, and Python 3.6 with nothing to
