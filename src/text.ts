@@ -286,7 +286,7 @@ export function frontJson(data: Data): unknown {
 		source: t.source, lastOffered: t.lastOffered,
 		delegations: t.delegations,
 		signed: t.signed })),
-	    statements: data.statements };
+	    ...watchedPart(data), statements: data.statements };
 }
 
 const watchedJson = (w: Watched) => ({ domain: w.domain, zone: w.zone,
@@ -297,6 +297,11 @@ const watchedJson = (w: Watched) => ({ domain: w.domain, zone: w.zone,
 	digestType: s.digestType, first: s.first, last: s.last,
 	proof: { latest: new Date(s.provedAt).toISOString(), verdict: s.verdict,
 	    url: `${SITE}${watchedProof(w.domain, s)}/latest.json` } })) });
+
+// With its own terms, since the licence of the rest is not for names.
+const watchedPart = (data: Data) => data.watched.length === 0 ? {} :
+    { watched: { terms: WATCHED_TERMS,
+	domains: data.watched.map(watchedJson) } };
 
 export const domainsJson = (data: Data): unknown => ({ source: SITE,
     terms: WATCHED_TERMS, domains: data.watched.map(watchedJson) });
@@ -311,8 +316,7 @@ const proofJson = (p: ProofRow | undefined) =>
 export function oneTldJson(data: Data, t: Tld, proofs: ProofRow[]): unknown {
 	const summed = isSum(data);
 	return { ...about, ...t, offer: offerOf(t), statements: data.statements,
-	    ...(data.watched.length === 0 ? {} : { watched: { terms: WATCHED_TERMS,
-		domains: data.watched.map(watchedJson) } }),
+	    ...watchedPart(data),
 	    ...(data.zones.length < 2 ? {} : { zones: data.zones.map((z) => ({
 		zone: z.tld, source: z.source, lastRead: z.lastRead,
 		delegations: z.delegations, signed: z.signed,

@@ -38,7 +38,7 @@ import { STYLE, styleHash } from "./style.ts";
 import * as text from "./text.ts";
 import type { Statement } from "./statements.ts";
 import { ROOT } from "./transfers.ts";
-import { zoneName } from "./words.ts";
+import { WATCHED_PATH, zoneName } from "./words.ts";
 
 export interface Site {
 	DB: D1Database;
@@ -179,6 +179,8 @@ async function get(url: URL, site: Site, now: number): Promise<Response> {
 	// The front page's address is /, and its twins are /ds.txt and so on.
 	if (url.pathname === "/ds")
 		return go("/");
+	if (path === "/domains")
+		return go(WATCHED_PATH + (form === "html" ? "" : `.${form}`));
 
 	if (path === "/contribute" && form !== "json")
 		return reply(form === "html" ? html.contribute() :
@@ -189,7 +191,7 @@ async function get(url: URL, site: Site, now: number): Promise<Response> {
 		    form === "txt" ? text.status(s) :
 		    json(text.statusJson(s)), form);
 	}
-	if (path === "/ds/domains") {
+	if (path === WATCHED_PATH) {
 		const data = await everything(site, now);
 		if (data === null)
 			return notYet(form);

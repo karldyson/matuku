@@ -391,6 +391,25 @@ test("an owner is named only if they want it, and their address never",
 	}
 });
 
+test("every page leads to the domains, and the JSON of everything has them",
+    async () => {
+	const { look, get, ask } = await make();
+	await look(27, "one.example", "18/2");
+	for (const path of ["/", "/method", "/ds/tld/example"])
+		assert.match(await get(path),
+		    /<footer>\n.*<a href="\/ds\/domains">Domains<\/a>.*>Contribute</,
+		    path);
+	const all = JSON.parse(await get("/ds.json"));
+	const { domains, terms } = JSON.parse(await get("/ds/domains.json"));
+	assert.equal(domains.length, 2);
+	assert.deepEqual(all.watched, { terms, domains });
+	assert.equal((await ask("/domains")).headers.get("Location"), "/ds/domains");
+	assert.equal((await ask("/domains.json")).headers.get("Location"),
+	    "/ds/domains.json");
+	assert.equal(JSON.parse(await (await make([])).get("/ds.json")).watched,
+	    undefined);
+});
+
 test("a domain taken out of the list is not shown again", async () => {
 	const { look, ask, site, get, d1 } = await make();
 	await look(27, "one.example", "18/2");
@@ -399,7 +418,7 @@ test("a domain taken out of the list is not shown again", async () => {
 		assert.equal((await ask(`/ds/domain/one.example/18-2${path}`)).status,
 		    404);
 	for (const path of ["/ds/tld/example", "/ds/domains", "/ds/domains.txt",
-	    "/ds/domains.json", "/ds/pair/18-2"])
+	    "/ds/domains.json", "/ds.json", "/ds/pair/18-2"])
 		assert.doesNotMatch(await get(path), /one\.example/, path);
 	assert.doesNotMatch(await get("/"), /<em>/);
 	assert.deepEqual((await status(d1, 0, [], [], [])).parts, []);
