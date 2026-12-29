@@ -35,7 +35,7 @@ import { lastList, partName, problemName, summary, type Problem,
 import { STYLE } from "./style.ts";
 import { ICON_LINKS } from "./icons.ts";
 import { ROOT } from "./transfers.ts";
-import { atTime, CONTACT, CONTRIBUTE, count, DRAFT, DRAFT_NAME, fromWhom, invitation,
+import { atTime, CONTACT, CONTRIBUTE, count, credit, DRAFT, DRAFT_NAME, fromWhom, invitation,
     inWords, isBelow, isSum, KINDS, levels, LICENCE, many, METHOD, noData, offerOf,
     offerWords, pairName, pairPath, POST_QUANTUM, PRIVATE_USE, proofIn, proofPath, PROOFS, readTlds,
     rough, said, share, state, ruling, seenWords, SOURCE, speakOf, tally, TERMS,
@@ -927,7 +927,8 @@ contribute</a></p>` : `<section>
 	    day(last)}</span>`}</th></tr></thead><tbody>
 ${watched.map((w) => `<tr><th scope="row">${w.source === undefined ? esc(w.name) :
 	    `<a href="${esc(w.source)}">${esc(w.name)}</a>`}${ours(w)}<small>${
-	    `<a href="${esc(zonePath(w.zone))}">${esc(zoneName(w.zone))}</a>`}. ${esc(WAYS[w.how])}.</small></th><td>${strip(w)}</td></tr>`)
+	    `<a href="${esc(zonePath(w.zone))}">${esc(zoneName(w.zone))}</a>`}. ${esc(WAYS[w.how])}.${
+	    esc(credit(w))}</small></th><td>${strip(w)}</td></tr>`)
 	    .join("\n")}
 </tbody></table>
 <p class="key watch">${KEY.filter(([k]) => used.has(k)).map(([k, words]) =>

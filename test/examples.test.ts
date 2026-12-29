@@ -47,6 +47,8 @@ test("every domain in the list is one that we can use", () => {
 	assert.equal(new Set(EXAMPLES.map((e) => e.name)).size, EXAMPLES.length);
 	assert.equal(wrongExample(ONE), null);
 	assert.equal(wrongExample(OURS), null);
+	assert.equal(wrongExample({ ...ONE, source: undefined,
+	    owner: { name: "A" } }), null);
 	const below = ["com.example"];
 	const c = { ...ONE, name: "a.com.example", zone: "com.example" };
 	assert.equal(wrongExample(c, below), null);
@@ -60,6 +62,10 @@ test("every domain in the list is one that we can use", () => {
 	    [{ name: "com.example" }, /own zone/],
 	    [{ how: "toString" }, /how it got in/],
 	    [{ source: undefined }, /made public/],
+	    [{ owner: { name: " " } }, /no name/],
+	    [{ owner: { name: "A B " } }, /odd spaces/],
+	    [{ owner: { name: "A\nB" } }, /odd spaces/],
+	    [{ owner: { name: "A", email: "a at b" } }, /e-mail/],
 	    [{ source: "http://one.example/" }, /made public/]] as const)
 		assert.match(wrongExample({ ...ONE, ...change } as Example, below)!, why);
 });
@@ -354,6 +360,38 @@ test("the TLD's page names the domain, how it got in and its proof",
 	for (const path of ["one.example/13-2", "two.example/18-2",
 	    "one.example/18-2.json", "example/18-2"])
 		assert.equal((await ask(`/ds/domain/${path}`)).status, 404, path);
+});
+
+test("an owner is named only if they want it, and their address never",
+    async () => {
+	const PATHS = ["/ds/domains", "/ds/tld/example", "/ds/pair/18-2", "/ds",
+	    "/status"].flatMap((p) => [p === "/ds" ? "/" : p, `${p}.txt`,
+	    `${p}.json`]).concat("/ds/domain/one.example/18-2",
+	    "/ds/domain/one.example/18-2/first.json",
+	    "/ds/domain/one.example/18-2/latest.json");
+	for (const credit of [undefined, false, true]) {
+		const { look, ask, get } = await make([{ ...ONE, source: undefined,
+		    owner: { name: "Some <One>", email: "who@one.example",
+		    credit } }]);
+		await look(27, "one.example", "18/2");
+		for (const path of PATHS) {
+			const r = await ask(path);
+			assert.equal(r.status, 200, path);
+			const page = await r.text();
+			assert.doesNotMatch(page, /who@|"owner"/, path);
+			if (!credit)
+				assert.doesNotMatch(page, /Some/, path);
+		}
+		const { domains } = JSON.parse(await get("/ds/domains.json"));
+		const { watched } = JSON.parse(await get("/ds/tld/example.json"));
+		for (const d of [domains[0], watched.domains[0]])
+			assert.equal(d.credit, credit ? "Some <One>" : null);
+		if (credit) {
+			assert.match(await get("/ds/domains"),
+			    /Thanks to Some &#60;One&#62;\.<\/small>/);
+			assert.match(await get("/ds/domains.txt"), /Thanks to Some <One>\./);
+		}
+	}
 });
 
 test("a domain taken out of the list is not shown again", async () => {
