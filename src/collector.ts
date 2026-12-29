@@ -50,6 +50,7 @@ const INACTIVE = 10 * 60_000;
 
 export class Collector extends DurableObject<Env> {
 	unproved: Report[] = [];
+	awake: ReturnType<typeof setTimeout> | undefined;
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
@@ -92,9 +93,16 @@ export class Collector extends DurableObject<Env> {
 			store: new CloudStore(this.env.DB, this.env.BUCKET),
 			dns: workersTransport,
 			unproved: this.unproved,
+			// An object with a timer set is not hibernated.
+			stay: (time) => {
+				clearTimeout(this.awake);
+				this.awake = setTimeout(() => {}, time);
+			},
 			wake: (after) => storage.setAlarm(Date.now() + after),
 			log: (message, details) =>
 			    console.log({ message, ...details }),
+			error: (message, details) =>
+			    console.error({ message, ...details }),
 			container: {
 				running: () => container.running,
 				start: async (env) => {

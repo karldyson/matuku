@@ -24,7 +24,7 @@ import { test } from "node:test";
 import type { TrustAnchor } from "../src/dns/registry.ts";
 import type { Transport } from "../src/dns/query.ts";
 import { decodeMessage } from "../src/dns/wire.ts";
-import { proveAll, Prover, RESOLVER } from "../src/proof.ts";
+import { proveAll, proveZones, Prover, RESOLVER } from "../src/proof.ts";
 import type { Candidates, Report } from "../src/report.ts";
 import { report } from "./helpers.ts";
 import { CloudStore } from "../src/store.ts";
@@ -396,4 +396,18 @@ test("TLDs with a pair never proved go first", async () => {
 	assert.deepEqual(logs.flatMap((d) => d.zone ?? []).sort(),
 	    ["new", "newer", "part"]);
 	assert.deepEqual(logs.at(-1), { zones: 1 });
+});
+
+test("zones that there was no time for are counted", async () => {
+	let time = 0;
+	const t = { now: () => (time += 4 * 60_000) } as unknown as Transport;
+	const logs: string[] = [];
+	const zones = ["a", "b", "c", "d"].map((zone) => ({ zone,
+	    candidates: [want(8, 2, `x.${zone}`)] }));
+	const left = await proveZones(t, { proven: async () => new Map(),
+	    proofs: async () => {} } as any, zones, (m) => logs.push(m));
+	assert.equal(left, 3);
+	assert.equal(zones.length, 4);
+	assert.ok(logs.includes("no time for proofs"));
+	assert.equal(await proveZones(t, null as any, [], () => {}), 0);
 });

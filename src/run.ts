@@ -38,7 +38,7 @@ import { authenticate, CzdsError, offered, USER_AGENT, type Fetch } from
 import { IanaError, parseRegistry, parseTlds, REGISTRIES, TLD_LIST,
     type Which } from "./iana.ts";
 import { dayOf, NO_OFFERS, update, type Offers } from "./offers.ts";
-import { proveAll } from "./proof.ts";
+import { proveAll, proveZones } from "./proof.ts";
 import type { Answer } from "./receive.ts";
 import { parseReport, ReportError, unread, type Report } from "./report.ts";
 import { hashOf, newToken, REPORTERS, type Reporter } from
@@ -96,6 +96,8 @@ export interface State {
 	tlds?: string;
 	// The zones that we have begun to transfer since the last check-in.
 	transferred?: string[];
+	// The last day on which again() had nothing left to do.
+	again?: string;
 	// Days whose files are still to be written.
 	unwritten?: string[];
 }
@@ -120,11 +122,17 @@ export interface World {
 	store: Store;
 	dns: Transport;
 	// Reports whose names are still to be looked up. They are only ever in
-	// memory (decision 0003): if they are lost, there is always tomorrow.
+	// memory (decision 0003). If they are lost, again() uses the names that
+	// proved the same pairs before.
 	unproved: Report[];
+	// Keep that memory for this many milliseconds. A Durable Object can be
+	// hibernated after ten quiet seconds, and forgets what was in it.
+	stay(time: number): void;
 	// Call minute() after this many milliseconds, and not before.
 	wake(after: number): Promise<void>;
 	log(message: string, details?: Record<string, unknown>): void;
+	// The same, for what should not happen.
+	error(message: string, details?: Record<string, unknown>): void;
 	container: {
 		running(): boolean;
 		start(env: Record<string, string>): Promise<void>;
@@ -178,8 +186,13 @@ export async function hour(world: World): Promise<void> {
 		state.checkedIn = false;
 		state.failures = 0;
 	}
-	if (state.checkedIn)
-		return await latecomers(world, state, day);
+	if (state.checkedIn) {
+		if (state.again !== day)
+			await again(world, day);
+		// Reports may have come meanwhile.
+		return await latecomers(world,
+		    structuredClone(await world.load() ?? NEW_STATE), day);
+	}
 	if (state.failures >= MAX_FAILURES)
 		return;
 	if (!world.username || !world.password) {
@@ -221,6 +234,35 @@ export async function hour(world: World): Promise<void> {
 	await start(world, state, day, [...links.keys(), ...transfers.zones], {
 	    TOKEN: token, ...variables(links),
 	    ...(transfers.value === "" ? {} : { TRANSFERS: transfers.value }) });
+}
+
+// After the day's run, look up again whatever was seen today and has no proof
+// from today, whether its names were lost or their lookup failed. The names
+// from the zone are gone, so it asks for the ones that proved the pairs
+// before. A pair that never had a proof waits for tomorrow, but is logged.
+async function again(world: World, day: string): Promise<void> {
+	if (world.unproved.length > 0)
+		return;
+	try {
+		const zones = await world.store.overdue(day);
+		if (zones.length > 0)
+			world.error("some zones had no proof today: trying again",
+			    { zones: zones.length,
+			    which: zones.slice(0, 200).map((z) => z.zone) });
+		const named = zones.filter((z) =>
+		    z.candidates.some((c) => c.names.length > 0));
+		// If time ran out, the next hour goes on with the rest.
+		if (await proveZones(world.dns, world.store, named,
+		    world.log) > 0)
+			return;
+	} catch (e) {
+		world.error("could not try the proofs again",
+		    { why: String(e) });
+		return;
+	}
+	const state = structuredClone(await world.load() ?? NEW_STATE);
+	state.again = day;
+	await world.save(state);
 }
 
 // After the day's run, read the zones to transfer that were not in it: those
@@ -372,6 +414,7 @@ export async function receive(world: World, hash: string, body: string):
 		if (run === null && world.unproved.length === 0)
 			await world.wake(MINUTE);
 		world.unproved.push(report);
+		world.stay(2 * MINUTE);
 	}
 	return { status: 200, words: why === null || run !== null ? "Thank you." :
 	    `Thank you, but we count that as unread: ${why}.` };
@@ -389,7 +432,7 @@ export async function minute(world: World): Promise<void> {
 		await proveAll(world.dns, world.store, world.unproved.splice(0),
 		    world.log);
 	} catch (e) {
-		world.log("could not prove anything", { why: String(e) });
+		world.error("could not prove anything", { why: String(e) });
 	}
 
 	const state = structuredClone(await world.load() ?? NEW_STATE);

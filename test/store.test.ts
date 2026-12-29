@@ -23,6 +23,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseRegistry } from "../src/iana.ts";
 import { NO_OFFERS, update } from "../src/offers.ts";
+import type { Proof } from "../src/proof.ts";
 import { CloudStore } from "../src/store.ts";
 import { database, iana, MemoryBucket, report, unreadReport } from "./helpers.ts";
 
@@ -143,4 +144,27 @@ test("each version of a registry is kept once", async () => {
 	assert.deepEqual([...bucket.objects.values()], [xml, later]);
 	assert.deepEqual(rows("SELECT object FROM registries").flat().sort(),
 	    [...bucket.objects.keys()].sort());
+});
+
+test("pairs seen today whose proof is from before are overdue", async () => {
+	const { store } = await open();
+	const TODAY = Date.parse(`${TWO}T00:00:00Z`);
+	const proof = (tld: string, algorithm: number, at: number): Proof => ({
+	    tld, algorithm, digestType: 2, name: `${algorithm}.${tld}`,
+	    verdict: "valid", answers: [{ question: "", server: "192.0.2.1",
+		at, response: new Uint8Array() }] });
+	await store.readings(ONE, [report("com"), report("org"),
+	    report("net")]);
+	// .net is not read on the second day.
+	await store.readings(TWO, [report("com"), report("org")]);
+	await store.proofs([proof("com", 8, TODAY),
+	    proof("com", 13, TODAY - 1)]);
+	await store.proofs([proof("net", 8, TODAY - 1)]);
+	// .org has never been proved, and there is no name to ask for.
+	assert.deepEqual(await store.overdue(TWO), [
+	    { zone: "com", candidates: [
+		{ algorithm: 13, digestType: 2, names: ["13.com"] }] },
+	    { zone: "org", candidates: [
+		{ algorithm: 8, digestType: 2, names: [] },
+		{ algorithm: 13, digestType: 2, names: [] }] }]);
 });
