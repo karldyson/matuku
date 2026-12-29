@@ -395,7 +395,8 @@ test("every page leads to the domains, and the JSON of everything has them",
     async () => {
 	const { look, get, ask } = await make();
 	await look(27, "one.example", "18/2");
-	for (const path of ["/", "/method", "/ds/tld/example"])
+	for (const path of ["/", "/method", "/ds/tld/example", "/contribute",
+	    "/status", "/ds/domains", "/ds/pair/18-2", "/ds/domain/one.example/18-2"])
 		assert.match(await get(path),
 		    /<footer>\n.*<a href="\/ds\/domains">Domains<\/a>.*>Contribute</,
 		    path);
@@ -403,9 +404,10 @@ test("every page leads to the domains, and the JSON of everything has them",
 	const { domains, terms } = JSON.parse(await get("/ds/domains.json"));
 	assert.equal(domains.length, 2);
 	assert.deepEqual(all.watched, { terms, domains });
-	assert.equal((await ask("/domains")).headers.get("Location"), "/ds/domains");
-	assert.equal((await ask("/domains.json")).headers.get("Location"),
-	    "/ds/domains.json");
+	for (const form of ["", ".txt", ".json"])
+		assert.equal((await ask(`/domains${form}`)).headers.get("Location"),
+		    `/ds/domains${form}`);
+	assert.equal((await ask("/domains.htm")).status, 404);
 	assert.equal(JSON.parse(await (await make([])).get("/ds.json")).watched,
 	    undefined);
 });
