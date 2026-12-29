@@ -383,7 +383,9 @@ test("an owner is named only if they want it, and their address never",
 				assert.doesNotMatch(page, /Some/, path);
 		}
 		const { domains } = JSON.parse(await get("/ds/domains.json"));
-		assert.equal(domains[0].credit, credit ? "Some <One>" : null);
+		const { watched } = JSON.parse(await get("/ds/tld/example.json"));
+		for (const d of [domains[0], watched.domains[0]])
+			assert.equal(d.credit, credit ? "Some <One>" : null);
 		if (credit) {
 			assert.match(await get("/ds/domains"),
 			    /Thanks to Some &#60;One&#62;\.<\/small>/);

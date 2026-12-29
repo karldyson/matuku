@@ -20,7 +20,8 @@ our own has `ours` in place of a source.
 - **Only names that are public for this purpose, or whose owner agrees.**
   Never one that we found by reading a zone.
 - **The site never shows an owner's e-mail address**, and shows the name only
-  with `credit`. The list itself is public, and `/contribute` says so (Joe,
+  with `credit`. The list itself is public, and `/contribute` says so. An
+  address is in it only if its owner wants it there, as Joe does (Joe,
   29 December 2026).
 - **The parent has to be a registry's zone**: a TLD, or one in `zones.json`.
   A DS record in anybody else's zone says nothing of the TLD. The proof holds
