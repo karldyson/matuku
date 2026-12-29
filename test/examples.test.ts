@@ -63,6 +63,8 @@ test("every domain in the list is one that we can use", () => {
 	    [{ how: "toString" }, /how it got in/],
 	    [{ source: undefined }, /made public/],
 	    [{ owner: { name: " " } }, /no name/],
+	    [{ owner: { name: "A B " } }, /odd spaces/],
+	    [{ owner: { name: "A\nB" } }, /odd spaces/],
 	    [{ owner: { name: "A", email: "a at b" } }, /e-mail/],
 	    [{ source: "http://one.example/" }, /made public/]] as const)
 		assert.match(wrongExample({ ...ONE, ...change } as Example, below)!, why);
@@ -365,6 +367,7 @@ test("an owner is named only if they want it, and their address never",
 	const PATHS = ["/ds/domains", "/ds/tld/example", "/ds/pair/18-2", "/ds",
 	    "/status"].flatMap((p) => [p === "/ds" ? "/" : p, `${p}.txt`,
 	    `${p}.json`]).concat("/ds/domain/one.example/18-2",
+	    "/ds/domain/one.example/18-2/first.json",
 	    "/ds/domain/one.example/18-2/latest.json");
 	for (const credit of [undefined, false, true]) {
 		const { look, ask, get } = await make([{ ...ONE, source: undefined,
@@ -379,6 +382,8 @@ test("an owner is named only if they want it, and their address never",
 			if (!credit)
 				assert.doesNotMatch(page, /Some/, path);
 		}
+		const { domains } = JSON.parse(await get("/ds/domains.json"));
+		assert.equal(domains[0].credit, credit ? "Some <One>" : null);
 		if (credit) {
 			assert.match(await get("/ds/domains"),
 			    /Thanks to Some &#60;One&#62;\.<\/small>/);

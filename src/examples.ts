@@ -73,8 +73,8 @@ export function wrongExample(e: Example, below = KNOWN_BELOW): string | null {
 		return "it is a registry\u2019s own zone";
 	if (!Object.hasOwn(WAYS, e.how))
 		return "it does not say how it got in";
-	if (e.owner !== undefined && e.owner.name.trim() === "")
-		return "its owner has no name";
+	if (e.owner !== undefined && !/^\S+( \S+)*$/.test(e.owner.name))
+		return "its owner has no name, or one with odd spaces";
 	if (e.owner?.email !== undefined && !/^[^\s@]+@[^\s@]+$/.test(e.owner.email))
 		return "that is not an e-mail address";
 	if (e.source === undefined ? !e.ours && e.owner === undefined :
