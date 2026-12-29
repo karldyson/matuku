@@ -81,7 +81,8 @@ in which top-level domains?</p></div>` :
 	const twins = [`<a href="${p.path}.txt">This page as text</a>`,
 	    ...(p.json === false ? [] : [`<a href="${p.path}.json">JSON</a>`]),
 	    `<a href="/method">Method</a>`,
-	    `<a href="/contribute">How to contribute</a>`,
+	    `<a href="${WATCHED_PATH}">Domains</a>`,
+	    `<a href="/contribute">Contribute</a>`,
 	    `<a href="/status">Status</a>`,
 	    `<a href="${SOURCE}">Source, problems and suggestions</a>`];
 	return `<!DOCTYPE html>
