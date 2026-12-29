@@ -20,7 +20,8 @@
 
 # Tests on every pull request and push; deploys main when they pass.
 # Deploying needs the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID
-# repository secrets: see docs/setup.md. GitHub never collects zones
+# secrets of the production environment, which only main may use: see
+# docs/setup.md. GitHub never collects zones
 # (docs/decisions/0001).
 #
 # This repository's git objects are named by SHA-256, not SHA-1, which
@@ -68,6 +69,7 @@ jobs:
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    environment: production
     concurrency: deploy
     steps:
       - uses: actions/checkout@v7

@@ -78,14 +78,24 @@ as they were in December 2026.
 6. **Continue to summary**, check it, then **Create token**. Copy the
    token: it is shown once.
 
-## 5. The repository's secrets
+## 5. The production environment's secrets
 
-At https://github.com/strandkip/matuku/settings/secrets/actions, add two
-with **New repository secret**:
+At https://github.com/strandkip/matuku/settings/environments, **New
+environment**, named `production`, then **Configure environment**:
+
+1. Under **Deployment branches and tags**, choose **Selected branches and
+   tags**, **Add deployment branch or tag rule**, ref type **Branch**, name
+   pattern `main`, **Add rule**. Without it, a workflow on any branch could
+   use the token.
+2. Under **Environment secrets**, **Add environment secret**, twice:
 
 - `CLOUDFLARE_API_TOKEN`: the token from step 4.
 - `CLOUDFLARE_ACCOUNT_ID`: in Cloudflare's dashboard, press Cmd-K or
   Ctrl-K, type `Copy account ID`, and select the result.
+
+If https://github.com/strandkip/matuku/settings/secrets/actions still has
+repository secrets with these names, delete them once a deploy has
+worked: a workflow on any branch can use those.
 
 ## 6. Merge, and watch it deploy
 
