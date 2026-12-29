@@ -202,13 +202,17 @@ export const CONTRIBUTE: { title: string; parts: Part[] }[] = [
 	    `${SOURCE}/blob/main/examples.json:`,
 	    { code: "{\n  \"name\": \"interesting.example\",\n" +
 		"  \"zone\": \"example\",\n  \"how\": \"registrar\",\n" +
-		"  \"source\": \"https://interesting.example/about\"\n}" },
+		"  \"owner\": {\n    \"name\": \"Your Name\",\n" +
+		"    \"email\": \"you@interesting.example\",\n" +
+		"    \"credit\": false\n  }\n}" },
 	    "`zone` is the TLD, or the registry\u2019s zone below it that has your " +
 	    "DS record. `how` is how the record got there: `registrar`, `cds`, " +
-	    "`cdnskey` or `unknown`. `source` is a public page that mentions the " +
-	    "domain, and the pull request itself will do.",
-	    "The list and this site are public, so please add only domains of " +
-	    "your own. If you would rather not use GitHub, write to us."] },
+	    "`cdnskey` or `unknown`. Set `credit` to true if you want us to thank " +
+	    "you by name here. If not, this site shows neither your name nor your " +
+	    "address, but **anyone can read the list on GitHub**, so leave out " +
+	    "`email` if you would rather.",
+	    "Please add only domains of your own. If you would rather not use " +
+	    "GitHub, write to us."] },
 ];
 
 // The same without the marks, for plain text.
@@ -322,8 +326,10 @@ export const offerWords = (x: Transfer): string =>
     (x.licence === undefined ? "" : `, under ${x.licence}`) + ".";
 
 // A domain that we watch: how its DS records got in, and whose it is.
+export const credit = (w: Watched): string => w.credit === null ? "" :
+    ` Thanks to ${w.credit}.`;
 export const wayIn = (w: Watched): string => `${zoneName(w.zone)}. ${
-    WAYS[w.how]}.`;
+    WAYS[w.how]}.${credit(w)}`;
 export const WATCHED_PATH = "/ds/domains";
 export const watchedProof = (name: string, p: Pair): string =>
     `/ds/domain/${name}/${key(p)}`;

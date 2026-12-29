@@ -165,7 +165,8 @@ than the evidence shows.
   none of them, and `seenInWatched` has only them (decision 0008).
 - Put no domain in `examples.json` whose owner has not made it public for this
   or agreed, and nothing there that came by private e-mail (Joe, 29 December
-  2026). Tests use made-up names.
+  2026). Tests use made-up names. An `owner` in it stops at `watchedFrom()` in
+  `src/data.ts`: only the name, and only with `credit`, goes any further.
 - The Container's run is over when it stops by itself, not when every zone has
   been reported on: a zone with two servers may be reported on twice.
 - `/status` works out what is broken from what was last read, each time it is

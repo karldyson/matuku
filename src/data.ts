@@ -74,7 +74,9 @@ export interface Span extends Pair {
 	verdict: string;
 }
 
-export interface Watched extends Example {
+export interface Watched extends Omit<Example, "owner"> {
+	// Its owner's name, if they want the credit. Nothing else of theirs gets here.
+	credit: string | null;
 	// The first and last days on which we learnt what it had, if any.
 	firstLooked: string | null;
 	lastLooked: string | null;
@@ -381,13 +383,14 @@ const watchedQueries = (db: D1Database): D1PreparedStatement[] => [
 // Only the domains in the list. One taken out of it is not shown again, though
 // what we learnt of it is kept.
 function watchedFrom(examples: Example[],
-    looks: (Omit<Watched, keyof Example | "spans"> & { name: string })[],
+    looks: (Omit<Watched, keyof Example | "spans" | "credit"> & { name: string })[],
     spans: (Span & { name: string })[]): Watched[] {
-	return examples.map((e) => {
+	return examples.map(({ owner, ...e }) => {
 		const { name: _, ...look } = looks.find((l) => l.name === e.name) ??
 		    { name: "", firstLooked: null, lastLooked: null,
 		    lastTried: null, why: null };
-		return { ...e, ...look, spans: spans.filter((s) =>
+		return { ...e, ...look, credit: owner?.credit ? owner.name : null,
+		    spans: spans.filter((s) =>
 		    s.name === e.name).map(({ name: _, ...s }) => s) };
 	});
 }

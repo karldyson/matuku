@@ -46,7 +46,11 @@ export interface Example {
 	// in which names are registered.
 	zone: string;
 	how: keyof typeof WAYS;
-	// Where its owner made it public. Ours need none.
+	// Whose it is, if they asked for it to be here. The list is public, but the
+	// site never shows the address, and shows the name only if credit is true
+	// (Joe, 29 December 2026).
+	owner?: { name: string; email?: string; credit?: boolean };
+	// Where its owner made it public, if they are not named above.
 	source?: string;
 	// One of our own, for tests, which is looked up every hour.
 	ours?: boolean;
@@ -69,7 +73,12 @@ export function wrongExample(e: Example, below = KNOWN_BELOW): string | null {
 		return "it is a registry\u2019s own zone";
 	if (!Object.hasOwn(WAYS, e.how))
 		return "it does not say how it got in";
-	if (e.source === undefined ? !e.ours : !e.source.startsWith("https://"))
-		return "it does not say where it was made public";
+	if (e.owner !== undefined && e.owner.name.trim() === "")
+		return "its owner has no name";
+	if (e.owner?.email !== undefined && !/^[^\s@]+@[^\s@]+$/.test(e.owner.email))
+		return "that is not an e-mail address";
+	if (e.source === undefined ? !e.ours && e.owner === undefined :
+	    !e.source.startsWith("https://"))
+		return "it does not say whose it is, or where it was made public";
 	return null;
 }
