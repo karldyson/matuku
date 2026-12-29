@@ -127,15 +127,15 @@ function statements(data: Data): string {
 // The domains that we watch, with a line for each time that each had a pair.
 const spans = (data: Data): string => table([["DOMAIN", "ALG", "NAME", "DIGEST",
     "NAME", "FIRST", "LAST", "PROOF"], ...data.watched.flatMap((w) =>
-    w.spans.map((s) => [w.name, ...names(data, s), s.first, s.last,
-	`${SITE}${watchedProof(w.name, s)}.txt`]))]);
+    w.spans.map((s) => [w.domain, ...names(data, s), s.first, s.last,
+	`${SITE}${watchedProof(w.domain, s)}.txt`]))]);
 
 export function domains(data: Data): string {
 	const { watched } = data;
 	return `Domains we watch\n${SITE}${WATCHED_PATH}\n\n` +
 	    (watched.length === 0 ? "There are none yet.\n" :
 	    wrap("Each is looked up in the DNS every day.") + "\n" +
-	    watched.map((w) => `${w.name}${w.ours ? " (ours)" : ""}\n` +
+	    watched.map((w) => `${w.domain}${w.ours ? " (ours)" : ""}\n` +
 		`  ${wayIn(w)}\n  ${w.lastLooked === null ? "Not looked up yet." :
 		    `Looked up from ${w.firstLooked} to ${w.lastLooked}.`}\n` +
 		(w.source === undefined ? "" : `  ${w.source}\n`)).join("") +
@@ -289,14 +289,14 @@ export function frontJson(data: Data): unknown {
 	    statements: data.statements };
 }
 
-const watchedJson = (w: Watched) => ({ name: w.name, zone: w.zone,
+const watchedJson = (w: Watched) => ({ domain: w.domain, zone: w.zone,
     how: w.how, ours: w.ours ?? false, source: w.source ?? null,
     credit: w.credit,
     firstLooked: w.firstLooked, lastLooked: w.lastLooked,
     pairs: w.spans.map((s) => ({ algorithm: s.algorithm,
 	digestType: s.digestType, first: s.first, last: s.last,
 	proof: { latest: new Date(s.provedAt).toISOString(), verdict: s.verdict,
-	    url: `${SITE}${watchedProof(w.name, s)}/latest.json` } })) });
+	    url: `${SITE}${watchedProof(w.domain, s)}/latest.json` } })) });
 
 export const domainsJson = (data: Data): unknown => ({ source: SITE,
     terms: WATCHED_TERMS, domains: data.watched.map(watchedJson) });

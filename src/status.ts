@@ -154,7 +154,7 @@ export async function status(db: D1Database, now: number,
 			parts.watched.collected++;
 			continue;
 		}
-		problems.push({ zone: w.name, watched: true, worked: w.lastLooked,
+		problems.push({ zone: w.domain, watched: true, worked: w.lastLooked,
 		    since: w.lastLooked ?? w.lastTried ?? "",
 		    detail: w.lastTried === null ? "We have not tried it yet." :
 			w.why === null ? "We have not tried it since." :

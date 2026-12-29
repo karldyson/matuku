@@ -691,12 +691,12 @@ scope="col">Algorithm and digest type</th><th scope="col">First seen</th><th
 scope="col">Last seen</th><th scope="col">Signed answer from the DNS</th></tr></thead>
 <tbody>
 ${watched.flatMap((w) => w.spans.map((s, i) => `<tr><th scope="row">${i > 0 ? "" :
-	    `<a href="${WATCHED_PATH}">${esc(w.name)}</a>${ours(w)}<small>${
+	    `<a href="${WATCHED_PATH}">${esc(w.domain)}</a>${ours(w)}<small>${
 	    esc(WAYS[w.how])}</small>`}</th><td><a href="${pairPath(s)}">${esc(pairName(
 	    registries.value("algorithms", s.algorithm),
 	    registries.value("digests", s.digestType)))}</a></td><td>${
 	    inWords(s.first)}</td><td>${inWords(s.last)}</td><td><a href="${
-	    esc(watchedProof(w.name, s))}">Proof</a></td></tr>`)).join("\n")}
+	    esc(watchedProof(w.domain, s))}">Proof</a></td></tr>`)).join("\n")}
 </tbody></table></div>
 </section>
 `;
@@ -902,7 +902,7 @@ export function domains(data: Data): string {
 			    s.algorithm), registries.value("digests",
 			    s.digestType))}, ${inWords(s.first)} to ${
 			    inWords(s.last)}`;
-			return `<a href="${esc(watchedProof(w.name, s))}" aria-label="${
+			return `<a href="${esc(watchedProof(w.domain, s))}" aria-label="${
 			    esc(title)}"><title>${esc(title)}</title><rect class="${
 			    kind(s)}" x="${x(a)}" y="${y + 1}" width="${
 			    (100 * (b - a) / days).toFixed(2)}%" height="${LANE - 2
@@ -925,8 +925,8 @@ contribute</a></p>` : `<section>
 <table class="lines watch"><thead><tr><th scope="col">Domain</th><th scope="col">${
 	    looked.length === 0 ? "" : `<span>${day(first)}</span><span>${
 	    day(last)}</span>`}</th></tr></thead><tbody>
-${watched.map((w) => `<tr><th scope="row">${w.source === undefined ? esc(w.name) :
-	    `<a href="${esc(w.source)}">${esc(w.name)}</a>`}${ours(w)}<small>${
+${watched.map((w) => `<tr><th scope="row">${w.source === undefined ? esc(w.domain) :
+	    `<a href="${esc(w.source)}">${esc(w.domain)}</a>`}${ours(w)}<small>${
 	    `<a href="${esc(zonePath(w.zone))}">${esc(zoneName(w.zone))}</a>`}. ${esc(WAYS[w.how])}.${
 	    esc(credit(w))}</small></th><td>${strip(w)}</td></tr>`)
 	    .join("\n")}

@@ -308,7 +308,7 @@ async function oneProof(site: Site, now: number, tld: string, pair: string,
 // Whether a domain is one that we watch still, and has had a pair.
 const isWatched = async (site: Site, name: string, pair: string):
     Promise<boolean> => (await loadWatched(site.DB, site.examples)).some((w) =>
-	w.name === name && w.spans.some((s) => key(s) === pair));
+	w.domain === name && w.spans.some((s) => key(s) === pair));
 
 async function stored(site: Site, key: string): Promise<Stored | null> {
 	const object = await site.BUCKET.get(key);

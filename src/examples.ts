@@ -41,10 +41,7 @@ export const WAYS = {
 
 export interface Example {
 	// In lower case, with no final dot.
-	name: string;
-	// The registry's zone that has its DS records: a TLD, or a zone below one
-	// in which names are registered.
-	zone: string;
+	domain: string;
 	how: keyof typeof WAYS;
 	// Whose it is, if they asked for it to be here. The list is public, but the
 	// site never shows the address, and shows the name only if credit is true
@@ -63,13 +60,9 @@ const NAME = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a
 // Why an entry is not one that we can use, or null. The tests hold the list to
 // it.
 export function wrongExample(e: Example, below = KNOWN_BELOW): string | null {
-	if (!NAME.test(e.name) || e.name.length > 253)
+	if (!NAME.test(e.domain) || e.domain.length > 253)
 		return "it is not a domain name";
-	if (!e.name.endsWith(`.${e.zone}`))
-		return "it is not in that zone";
-	if (e.zone.includes(".") && !below.includes(e.zone))
-		return "that is not a registry\u2019s zone";
-	if (below.includes(e.name))
+	if (below.includes(e.domain))
 		return "it is a registry\u2019s own zone";
 	if (!Object.hasOwn(WAYS, e.how))
 		return "it does not say how it got in";

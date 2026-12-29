@@ -25,7 +25,7 @@
  * and digest type have been seen where.
  */
 
-import { KNOWN_BELOW } from "./below.ts";
+import { KNOWN_BELOW, zoneFor } from "./below.ts";
 import { EXAMPLES, type Example } from "./examples.ts";
 import { dayOf } from "./offers.ts";
 import { FIRST_HOUR, MAX_RUN } from "./run.ts";
@@ -77,6 +77,8 @@ export interface Span extends Pair {
 export interface Watched extends Omit<Example, "owner"> {
 	// Its owner's name, if they want the credit. Nothing else of theirs gets here.
 	credit: string | null;
+	// The registry's zone that it is in.
+	zone: string;
 	// The first and last days on which we learnt what it had, if any.
 	firstLooked: string | null;
 	lastLooked: string | null;
@@ -345,7 +347,7 @@ export async function load(db: D1Database, now: number, tld?: string,
 	const one = tld !== undefined && tldOf(tld) !== tld;
 	const known = below.filter((z) => !lastRead.has(z) && (z === tld ||
 	    (tldOf(z) === tld && zones.length > 0))).map(unknown);
-	const watched = watchedFrom(examples, looks!.results, spans!.results)
+	const watched = watchedFrom(examples, looks!.results, spans!.results, below)
 	    .filter((w) => tld === undefined || w.zone === tld ||
 		tldOf(w.zone) === tld);
 	const seenInWatched = seenIn(watched, byZone);
@@ -383,15 +385,16 @@ const watchedQueries = (db: D1Database): D1PreparedStatement[] => [
 // Only the domains in the list. One taken out of it is not shown again, though
 // what we learnt of it is kept.
 function watchedFrom(examples: Example[],
-    looks: (Omit<Watched, keyof Example | "spans" | "credit"> & { name: string })[],
-    spans: (Span & { name: string })[]): Watched[] {
+    looks: (Omit<Watched, keyof Example | "spans" | "credit" | "zone"> & { name: string })[],
+    spans: (Span & { name: string })[], below = KNOWN_BELOW): Watched[] {
 	return examples.map(({ owner, ...e }) => {
-		const { name: _, ...look } = looks.find((l) => l.name === e.name) ??
+		const { name: _, ...look } = looks.find((l) => l.name === e.domain) ??
 		    { name: "", firstLooked: null, lastLooked: null,
 		    lastTried: null, why: null };
-		return { ...e, ...look, credit: owner?.credit ? owner.name : null,
+		return { ...e, ...look, zone: zoneFor(e.domain, below),
+		    credit: owner?.credit ? owner.name : null,
 		    spans: spans.filter((s) =>
-		    s.name === e.name).map(({ name: _, ...s }) => s) };
+		    s.name === e.domain).map(({ name: _, ...s }) => s) };
 	});
 }
 

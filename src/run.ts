@@ -255,7 +255,7 @@ async function watch(world: World): Promise<void> {
 	try {
 		const { names } = await done();
 		const due = (world.examples ?? EXAMPLES).filter((e) => e.ours ||
-		    !names.includes(e.name));
+		    !names.includes(e.domain));
 		if (due.length === 0)
 			return;
 		const found = await lookAll(world.dns, world.store, day, due,
