@@ -26,6 +26,7 @@
  */
 
 import { KNOWN_BELOW } from "./below.ts";
+import { EXAMPLES, type Example } from "./examples.ts";
 import { dayOf } from "./offers.ts";
 import { FIRST_HOUR, MAX_RUN } from "./run.ts";
 import { TLD_TYPES } from "./tlds.ts";
@@ -59,6 +60,29 @@ export interface Sighting extends Pair {
 	delegations: number;
 	// Whether it was there when the zone was last read.
 	current: boolean;
+	// Whether it was seen only in domains that we watch, and not in the zone
+	// (decision 0008). Then delegations is how many of those have it.
+	watched?: true;
+}
+
+// A time during which a domain that we watch had a pair, with its proof.
+export interface Span extends Pair {
+	first: string;
+	last: string;
+	provedAt: number;
+	server: string;
+	verdict: string;
+}
+
+export interface Watched extends Example {
+	// The first and last days on which we learnt what it had, if any.
+	firstLooked: string | null;
+	lastLooked: string | null;
+	// The last day on which we tried and, if that failed, why.
+	lastTried: string | null;
+	why: string | null;
+	// The oldest first.
+	spans: Span[];
 }
 
 // The TLD that a zone is, or is below.
@@ -160,6 +184,10 @@ export interface Data {
 	// The zones below a TLD that we only know of are there if it is asked for.
 	zones: Tld[];
 	byZone: Sighting[];
+	// The domains that we watch in those zones. What only they show is in
+	// sightings too, and here by zone.
+	watched: Watched[];
+	seenInWatched: Sighting[];
 	root: { zone: Tld; sightings: Sighting[] } | null;
 	// What registries say, of all the TLDs or of the one asked for.
 	statements: Statement[];
@@ -258,10 +286,11 @@ const zonesOf = (column: string): string => `(${column} = ?1 OR
 // Null if IANA's registries
 // have never been fetched, without which nothing can be said.
 export async function load(db: D1Database, now: number, tld?: string,
-    statements = STATEMENTS, below = KNOWN_BELOW): Promise<Data | null> {
+    statements = STATEMENTS, below = KNOWN_BELOW, examples = EXAMPLES):
+    Promise<Data | null> {
 	const [only, args] = tld === undefined ? ["", []] :
 	    [`WHERE ${zonesOf("z.tld")}`, [tld]];
-	const [registries, days, tlds, sightings] = await db.batch<any>([
+	const [registries, days, tlds, sightings, looks, spans] = await db.batch<any>([
 		// SQLite takes parsed from the row that has the maximum.
 		db.prepare(`SELECT name, parsed, max(last_seen) FROM registries
 		    GROUP BY name`),
@@ -294,6 +323,7 @@ export async function load(db: D1Database, now: number, tld?: string,
 			    last, delegations
 			FROM sightings AS z ${only}
 			ORDER BY tld, algorithm, digest_type`).bind(...args),
+		...watchedQueries(db),
 	]);
 	const parsed = Object.fromEntries(registries!.results.map(
 	    (r) => [r.name, r.parsed]));
@@ -313,6 +343,11 @@ export async function load(db: D1Database, now: number, tld?: string,
 	const one = tld !== undefined && tldOf(tld) !== tld;
 	const known = below.filter((z) => !lastRead.has(z) && (z === tld ||
 	    (tldOf(z) === tld && zones.length > 0))).map(unknown);
+	const watched = watchedFrom(examples, looks!.results, spans!.results)
+	    .filter((w) => tld === undefined || w.zone === tld ||
+		tldOf(w.zone) === tld);
+	const seenInWatched = seenIn(watched, byZone);
+	const total = one ? byZone : rollUpSeen(byZone);
 	const all = [...counted(zones), ...known].sort((a, b) =>
 	    Number(b.tld === tld) - Number(a.tld === tld) ||
 	    (b.delegations ?? -1) - (a.delegations ?? -1) ||
@@ -325,13 +360,63 @@ export async function load(db: D1Database, now: number, tld?: string,
 		fresh: freshIn(zones, asked, days!.results[0]?.askedAt ?? 0,
 		    now),
 		tlds: one ? all : rollUp(all),
-		sightings: one ? byZone : rollUpSeen(byZone),
-		zones: all, byZone,
+		sightings: [...total, ...(one ? seenInWatched :
+		    rollUpSeen(seenInWatched)).filter((s) => !total.some((t) =>
+			t.tld === s.tld && key(t) === key(s)))],
+		zones: all, byZone, watched, seenInWatched,
 		root: root === undefined ? null : { zone: root,
 		    sightings: seen.filter((s) => s.tld === ROOT) },
 		statements: statements.filter((s) => tld === undefined ||
 		    s.tlds.includes(tld)),
 	};
+}
+
+const watchedQueries = (db: D1Database): D1PreparedStatement[] => [
+    db.prepare(`SELECT name, first_looked AS firstLooked,
+	last_looked AS lastLooked, last_tried AS lastTried, why FROM watched`),
+    db.prepare(`SELECT name, algorithm, digest_type AS digestType, first, last,
+	proved_at AS provedAt, server, verdict FROM watched_pairs
+	ORDER BY first, algorithm, digest_type`)];
+
+// Only the domains in the list. One taken out of it is not shown again, though
+// what we learnt of it is kept.
+function watchedFrom(examples: Example[],
+    looks: (Omit<Watched, keyof Example | "spans"> & { name: string })[],
+    spans: (Span & { name: string })[]): Watched[] {
+	return examples.map((e) => {
+		const { name: _, ...look } = looks.find((l) => l.name === e.name) ??
+		    { name: "", firstLooked: null, lastLooked: null,
+		    lastTried: null, why: null };
+		return { ...e, ...look, spans: spans.filter((s) =>
+		    s.name === e.name).map(({ name: _, ...s }) => s) };
+	});
+}
+
+export async function loadWatched(db: D1Database, examples = EXAMPLES):
+    Promise<Watched[]> {
+	const [looks, spans] = await db.batch<any>(watchedQueries(db));
+	return watchedFrom(examples, looks!.results, spans!.results);
+}
+
+// What the domains that we watch show of their zones that the zones themselves
+// did not, as one sighting for each zone and pair.
+function seenIn(watched: Watched[], byZone: Sighting[]): Sighting[] {
+	const inZone = new Set(byZone.map((s) => `${s.tld} ${key(s)}`));
+	const each = watched.flatMap((w) => grouped(w.spans, key).map(
+	    (mine): Sighting => ({ tld: w.zone, algorithm: mine[0]!.algorithm,
+		digestType: mine[0]!.digestType,
+		first: least(mine.map((s) => s.first)),
+		last: most(mine.map((s) => s.last)), delegations: 1,
+		current: mine.some((s) => s.last === w.lastLooked),
+		watched: true })));
+	return grouped(each, (s) => `${s.tld} ${key(s)}`)
+	    .filter((mine) => !inZone.has(`${mine[0]!.tld} ${key(mine[0]!)}`))
+	    .map((mine) => {
+		const now = mine.filter((s) => s.current);
+		return { ...mine[0]!, first: least(mine.map((s) => s.first)),
+		    last: most(mine.map((s) => s.last)), current: now.length > 0,
+		    delegations: (now.length > 0 ? now : mine).length };
+	    });
 }
 
 // The proofs of a TLD, with the zones below it, or of one of those.

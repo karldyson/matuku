@@ -39,6 +39,11 @@ send us only the totals:
 [reporters.json](reporters.json) lists those that do
 ([decision 0007](docs/decisions/0007-one-report-from-every-collector.md)).
 
+It also looks up a few single domains by name each day, which helps where
+we cannot read the zone: [examples.json](examples.json) lists them, and
+[tldparams.org/ds/domains](https://tldparams.org/ds/domains) shows them
+([decision 0008](docs/decisions/0008-domains-that-we-watch.md)).
+
 [tldparams.org/status](https://tldparams.org/status) says how many zones we
 got data for in the last day, and lists those that we did not, whatever the
 reason.
@@ -76,7 +81,8 @@ The Worker's log, which holds only counts, errors and the names of TLDs,
 is kept by Cloudflare for seven days. These are kept for good, since the
 history is what the site is for: the days on which each zone was offered;
 for each zone and day, whether it was read, its totals and its serial; the first proof of each pair in each TLD, and the
-latest; each version of IANA's two registries; and the first and last days
+latest; the same for each domain that we watch, with the days on which it had
+each pair; each version of IANA's two registries; and the first and last days
 on which IANA listed each TLD. All of
 it together grows by about 10,000 short rows a day
 ([decision 0003](docs/decisions/0003-what-we-take-from-czds.md)).

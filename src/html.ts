@@ -25,11 +25,13 @@
  */
 
 import { key, tldOf, typeOf, type Data, type Pair, type ProofRow, type Sighting,
-    type Tld, type Value } from "./data.ts";
+    type Tld, type Value, type Watched } from "./data.ts";
+import { WAYS } from "./examples.ts";
 import type { Which } from "./iana.ts";
 import type { Stored } from "./site.ts";
 import { headed, stands, type Stand, type Statement } from "./statements.ts";
-import { lastList, partName, problemName, summary, type Status } from "./status.ts";
+import { lastList, partName, problemName, summary, type Problem,
+    type Status } from "./status.ts";
 import { STYLE } from "./style.ts";
 import { ICON_LINKS } from "./icons.ts";
 import { ROOT } from "./transfers.ts";
@@ -37,7 +39,8 @@ import { atTime, CONTACT, CONTRIBUTE, count, DRAFT, DRAFT_NAME, fromWhom, invita
     inWords, isBelow, isSum, KINDS, levels, LICENCE, many, METHOD, noData, offerOf,
     offerWords, pairName, pairPath, POST_QUANTUM, PRIVATE_USE, proofIn, proofPath, PROOFS, readTlds,
     rough, said, share, state, ruling, seenWords, SOURCE, speakOf, tally, TERMS,
-    whereSaid, whereSeen, why, zoneName, zonePath, type Passage } from "./words.ts";
+    WATCHED_PATH, WATCHED_TERMS, WATCHED_WORDS, watchedProof, watchedProofIn,
+    seenInWords, wayIn, whereSaid, whereSeen, why, zoneName, zonePath, type Passage } from "./words.ts";
 
 export function esc(s: string): string {
 	return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -217,6 +220,12 @@ function shade(n: number, of: number): string {
 // that with a dot in it.
 // With some 18 columns and 1,000 TLDs, the markup of each has to be short.
 const DOT = "<i>seen</i>";
+// And <em> as a diamond, alone or in a ring.
+const DIAMOND = "<em>seen in a domain that we watch</em>";
+const DIAMOND_RING = "<u><em>seen in a domain that we watch, and the registry " +
+    "says so</em></u>";
+const DIAMOND_STRUCK = "<s><em>seen in a domain that we watch, but the registry " +
+    "says no longer</em></s>";
 const NO_DOT = "<b>not observed</b>";
 const RING = "<u>the registry says so</u>";
 const BOTH = "<u><i>seen, and the registry says so</i></u>";
@@ -225,7 +234,9 @@ const STILL = "<s><i>seen, but the registry says no longer</i></s>";
 const DASH = `<span class="dash" role="img" aria-label="not observed"></span>`;
 const GAP = `<span class="gap" role="img" aria-label="no information"></span>`;
 
-const mark = (seen: boolean, stand: Stand | undefined, empty: boolean) =>
+const mark = (seen: boolean, stand: Stand | undefined, empty: boolean,
+    watched = false) => watched ? (stand === "accepts" ? DIAMOND_RING :
+    stand === "refuses" ? DIAMOND_STRUCK : DIAMOND) :
     seen ? (stand === "accepts" ? BOTH : stand === "refuses" ? STILL : DOT) :
     stand === "accepts" ? RING : stand === "refuses" ? STRUCK :
     empty ? GAP : NO_DOT;
@@ -254,7 +265,8 @@ const PER_PAGE = 25;
 // 25 December 2026).
 const BOXES = {
 	type: { cc: "ccTLDs", g: "gTLDs", special: "Special" },
-	info: { zone: "Zone data", registry: "Registry information",
+	info: { zone: "Zone data", domain: "A domain that we watch",
+	    registry: "Registry information",
 	    none: "No information" },
 } as const;
 const all = (group: keyof typeof BOXES): string[] =>
@@ -323,11 +335,15 @@ function viewPath(v: View): string {
 // Reset is a link if there is something to undo. If not, a link would be to
 // this same page, which a browser does not load again, so boxes changed but
 // not yet sent would stay as they were; a reset button puts them back.
-function filter(v: View): string {
+function filter(v: View, watching: boolean): string {
 	const boxes = (group: keyof typeof BOXES, legend: string) =>
 	    `<fieldset><legend>${legend}</legend>
 <input type="hidden" name="${group}" value="">
 ${Object.entries(BOXES[group]).map(([value, label]) =>
+		// Until we watch any domain, its box would find nothing.
+		value === "domain" && !watching ?
+		(v[group].includes(value) ? `<input type="hidden" name="${
+		group}" value="${value}">` : "") :
 		`<label><input type="checkbox" name="${group}" value="${value}"${
 		v[group].includes(value) ? " checked" : ""}>${label}</label>`)
 		.join("\n")}</fieldset>`;
@@ -435,6 +451,10 @@ function dots(data: Data, asked: View): string {
 	const sightings = [...data.root?.sightings ?? [], ...data.sightings];
 	const { columns, accepted } = columnsFor(data, sightings);
 	const seen = valuesIn(sightings);
+	const zoned = valuesIn(sightings.filter((s) => !s.watched));
+	const domains = new Set(data.watched.filter((w) => w.spans.length > 0)
+	    .map((w) => tldOf(w.zone)));
+	const watching = data.watched.length > 0;
 	const said = stands(data.statements);
 	const id = (v: Value) => `${v.which[0]}${v.value}`;
 	// A value with no column is nothing to sort by.
@@ -469,9 +489,10 @@ function dots(data: Data, asked: View): string {
 	// help with numbers from its zone.
 	const numeric = view.sort === "domains";
 	const blank = (t: Tld) => Number(view.sort !== "tld" && t.lastRead === null &&
-	    (numeric || !said.has(t.tld)));
+	    (numeric || !(said.has(t.tld) || seen.has(t.tld))));
 	const chosen = (t: Tld) => {
 		const has = [...(t.lastRead === null ? [] : ["zone"]),
+		    ...(domains.has(t.tld) ? ["domain"] : []),
 		    ...(said.has(t.tld) ? ["registry"] : [])];
 		return view.type.includes(typeOf(t.tld)) &&
 		    (has.length === 0 ? ["none"] : has)
@@ -495,20 +516,22 @@ function dots(data: Data, asked: View): string {
 
 	const rows = shown.map((t) => {
 		const set = seen.get(t.tld);
-		const empty = t.lastRead === null && set === undefined;
+		const empty = t.lastRead === null && !zoned.has(t.tld);
 		return `<tr><th scope="row">${tldLink(t.tld)}</th><td class="n">${
 		    t.delegations === null ? "" : count(t.delegations)}${columns.map(
 		    ([v]) => {
 			return `<td${isDenied(v) ? ` class="denied"` : ""}>${
 			    mark(set?.has(v.which + v.value) ?? false,
-			    said.get(t.tld)?.get(v.which + v.value), empty)}`;
+			    said.get(t.tld)?.get(v.which + v.value), empty,
+			    set?.has(v.which + v.value) && !zoned.get(t.tld)
+				?.has(v.which + v.value))}`;
 		    }).join("")}</tr>`;
 	}).join("\n");
 	if (sorted.length === 0)
-		return `${filter(view)}
+		return `${filter(view, watching)}
 <p>Nothing matched the filter.${view.name.includes("xn--") ? ` A name in its own
 script has to be the whole name.` : ""}</p>`;
-	return `${filter(view)}
+	return `${filter(view, watching)}
 <div class="wide"><table class="lines dots">
 <colgroup><col class="name"><col class="size">${valueColumns(columns)}</colgroup>
 <thead>${overColumns(columns.length, accepted, 2)}<tr>${head}</tr></thead>
@@ -521,7 +544,8 @@ ${rows}
 	    many(sorted.length, root.length === 0 ? "TLD" : "zone")}</p>${
 	    turn(at + 1, "Next", ` rel="next"`)}${turn(pages, "Last")}</nav>
 <p class="key" aria-hidden="true"><span><i></i>Seen</span>
-<span class="denied"><i></i>Seen, but would be denied</span>
+${watching ? `<span><em></em>Seen in a domain that we watch</span>
+` : ""}<span class="denied"><i></i>Seen, but would be denied</span>
 <span><u></u>The registry says so</span>
 <span><u><i></i></u>Both</span>
 <span><s></s>The registry says no longer</span>
@@ -571,7 +595,9 @@ ${grid(data, cell)}
 <p class="sub">${filtered(view) ? "Only some of the TLDs, as chosen here." :
 	    "Every TLD, whether we have its zone or not."} Follow a heading
 to sort them by it, and again to turn them round. The list of every TLD is also <a
-href="/ds/tlds.txt">in one piece, as text</a>.</p>
+href="/ds/tlds.txt">in one piece, as text</a>.${data.watched.length === 0 ? "" :
+	    ` A diamond is something seen in a <a href="${WATCHED_PATH}">domain that
+we watch</a>, and not in the zone.`}</p>
 ${dots(data, view)}
 </section>` });
 }
@@ -602,9 +628,11 @@ ${chips("Algorithms", values.algorithms, c)}${
 const EVIDENCE = `<th scope="col">First seen</th><th scope="col">Last seen</th><th
 scope="col" class="num">Delegations then</th><th scope="col">Signed answer from
 the DNS</th>`;
-const evidenceOf = (s: Sighting, p: ProofRow | undefined): string =>
-    `<td>${inWords(s.first)}</td><td>${inWords(s.last)
-    }</td><td class="num">${count(s.delegations)}</td><td>${
+const evidenceOf = (s: Sighting, p: ProofRow | undefined, watched?: string):
+    string => `<td>${inWords(s.first)}</td><td>${inWords(s.last)
+    }</td><td class="num">${s.watched ? `${many(s.delegations, "domain")
+	} that we watch` : count(s.delegations)}</td><td>${
+    watched !== undefined ? `<a href="${esc(watched)}">Proof</a>` :
     p === undefined ? "No proof yet" :
     `<a href="${esc(proofPath(s.tld, key(s)))}">Proof</a> of ${
 	inWords(new Date(p.lastAt).toISOString().slice(0, 10))
@@ -625,12 +653,15 @@ export function oneTld(data: Data, t: Tld, proofs: ProofRow[]): string {
 			return t.lastRead === null ? GAP : NOT_OBSERVED;
 		const p = proofIn(data, proofs, s);
 		const inside = s.current ?
-		    `Seen<small>${rough(s.delegations)}</small>` :
+		    `Seen<small>${s.watched ? many(s.delegations, "domain") :
+			rough(s.delegations)}</small>` :
 		    `Seen<small class="full">until ${inWords(s.last)}</small>`;
 		return `<a class="cell ${no ? "denied " : ""}${s.current ? "s6" : "old"}" href="${
-		    esc(p !== undefined ? proofPath(p.tld, k) :
+		    esc(s.watched ? watchedProofIn(data, s) ?? pairPath(s) :
+			p !== undefined ? proofPath(p.tld, k) :
 			own.some((o) => key(o) === k) ? `#p${k}` : pairPath(s))
-		    }" title="${many(s.delegations, "delegation")} on ${
+		    }" title="${s.watched ? many(s.delegations, "domain") :
+			many(s.delegations, "delegation")} on ${
 		    inWords(s.last)}">${inside}</a>`;
 	};
 	const offer = offerOf(t);
@@ -650,17 +681,48 @@ export function oneTld(data: Data, t: Tld, proofs: ProofRow[]): string {
 ${statement(data, s)}
 </section>
 `).join("");
+	const watched = data.watched.filter((w) => w.spans.length > 0);
+	const inDomains = watched.length === 0 ? "" : `<section>
+<h2>Seen in ${watched.length === 1 ? "one domain" :
+	    `${count(watched.length)} domains`} that we watch</h2>
+<p class="sub">${esc(seenInWords(t.tld, watched.length))}</p>
+<div class="wide"><table class="lines"><thead><tr><th scope="col">Domain</th><th
+scope="col">Algorithm and digest type</th><th scope="col">First seen</th><th
+scope="col">Last seen</th><th scope="col">Signed answer from the DNS</th></tr></thead>
+<tbody>
+${watched.flatMap((w) => w.spans.map((s, i) => `<tr><th scope="row">${i > 0 ? "" :
+	    `<a href="${WATCHED_PATH}">${esc(w.name)}</a>${ours(w)}<small>${
+	    esc(WAYS[w.how])}</small>`}</th><td><a href="${pairPath(s)}">${esc(pairName(
+	    registries.value("algorithms", s.algorithm),
+	    registries.value("digests", s.digestType)))}</a></td><td>${
+	    inWords(s.first)}</td><td>${inWords(s.last)}</td><td><a href="${
+	    esc(watchedProof(w.name, s))}">Proof</a></td></tr>`)).join("\n")}
+</tbody></table></div>
+</section>
+`;
+	const numbers = `<section>
+${t.lastRead === null ? "" : `<p class="sub">Numbers are delegations with
+each pair when the ${summed ? `zones were last read, added up. Follow one to a
+proof.` : `zone was last read. Follow one to its proof.`}</p>`}
+${grid(data, cell)}
+</section>
+`;
+	// All that we have seen, if we have no zone, is above what we ask for.
+	const only = noData(t) && data.sightings.length > 0;
 	return page({ title: `${zoneName(t.tld)} on tldparams`, path: zonePath(t.tld),
+	    names: watched.length > 0,
 	    fresh: data.fresh, body: `<div class="title"><h1>${esc(zoneName(t.tld))}</h1>
 <p>${isBelow(t.tld) ? `Below <a href="${
 	    esc(zonePath(tldOf(t.tld)))}">${esc(zoneName(tldOf(t.tld)))}</a>. ` : ""}${data.sightings.length === 0 ? "" : `${many(distinct((s) => s.algorithm),
 	    "algorithm")} and ${many(distinct((s) => s.digestType),
-	    "digest type")} seen. `}${esc(state(data).join(" "))}${
+	    "digest type")} seen${data.sightings.every((s) => s.watched) ?
+	    `, in ${watched.length === 1 ? "a domain" : "domains"} that we watch` :
+	    ""}. `}${esc(state(data).join(" "))}${
 	    t.delegations === null ? "" : ` ${summed ? "They" : "It"} had ${many(t.delegations,
 	    "delegation")}, ${count(t.signed ?? 0)} of them signed.`}</p>${offer === null ? "" : `
 <p>${esc(offerWords(offer)).replace(esc(offer.by),
 	    `<a href="${esc(offer.offered)}">${esc(offer.by)}</a>`)}</p>`}</div>
-${noData(t) ? `${stated}<section class="invite">
+${noData(t) ? `${only ? inDomains + numbers : ""}${stated}<section class="invite">
 <h2>Do you run ${esc(zoneName(t.tld))}?</h2>
 ${invitation(t.tld).map((p) => `<p>${esc(p)}</p>`).join("\n")}
 <p><a class="button" href="/contribute">How to contribute</a></p>
@@ -669,13 +731,8 @@ ${invitation(t.tld).map((p) => `<p>${esc(p)}</p>`).join("\n")}
 ${CONTACT}</p>
 </section>
 ` : ""}${data.zones.length > 1 ? zoneTable(data) : ""}${
-	    t.lastRead === null && data.statements.length > 0 ? "" : `<section>
-${t.lastRead === null ? "" : `<p class="sub">Numbers are delegations with
-each pair when the ${summed ? `zones were last read, added up. Follow one to a
-proof.` : `zone was last read. Follow one to its proof.`}</p>`}
-${grid(data, cell)}
-</section>
-`}${noData(t) ? "" : stated}${own.length === 0 ? "" : `<section id="evidence">
+	    only || (t.lastRead === null && data.statements.length > 0) ? "" :
+	    numbers}${noData(t) ? "" : stated + inDomains}${own.length === 0 ? "" : `<section id="evidence">
 <h2>Evidence${summed ? ` in the zone .${esc(t.tld)} itself` : ""}</h2>
 <div class="wide"><table class="lines"><thead><tr><th scope="col">Algorithm and
 digest type</th>${EVIDENCE}</tr></thead><tbody>
@@ -711,7 +768,8 @@ that has this pair.</p>
 <div class="wide"><table class="lines"><thead><tr><th scope="col">Zone</th>${
 	    EVIDENCE}</tr></thead><tbody>
 ${seen.map((s) => `<tr><th scope="row">${tldLink(s.tld)}</th>${
-	    evidenceOf(s, proofs.get(s.tld))}</tr>`).join("\n")}
+	    evidenceOf(s, proofs.get(s.tld), !s.watched ? undefined :
+		watchedProofIn(data, p, s.tld))}</tr>`).join("\n")}
 </tbody></table></div>
 </section>`}` });
 }
@@ -773,28 +831,109 @@ ${[...rows].map(([tld, seen]) => `<tr><th scope="row">${tldLink(tld)}</th>${
 }
 
 export function proof(data: Data, tld: string, p: Pair, first: Stored,
-    latest: Stored): string {
+    latest: Stored, watched = false): string {
 	const { registries } = data;
 	const name = pairName(registries.value("algorithms", p.algorithm),
 	    registries.value("digests", p.digestType));
-	const path = proofPath(tld, key(p));
+	const path = watched ? watchedProof(tld, p) : proofPath(tld, key(p));
+	const what = watched ? tld : zoneName(tld);
 	const shown = (s: Stored, title: string, which: string) => `<section>
 <div class="pair"><h2>${title}: ${atTime(s.at)}</h2><a
   href="${path}/${which}.json">Every answer, as received</a></div>
-<p class="sub">${esc(fromWhom(s.server, tld))} said that ${esc(s.name)} has this DS
+<p class="sub">${esc(fromWhom(s.server, s.zone))} said that ${esc(s.name)} has this DS
 record. ${s.verdict === "valid" ? `The answer validated from the root
 zone&#8217;s keys.` : `A signature on the way has an algorithm that we cannot
 check, so we do not know that the answer is valid.`}</p>
 <pre>${esc(s.records.join("\n"))}</pre>
 </section>`;
 	const same = first.at === latest.at;
-	return page({ title: `${zoneName(tld)}: ${name}, on tldparams`, path, names: true,
+	return page({ title: `${what}: ${name}, on tldparams`, path, names: true,
 	    json: false, body: `<div class="title"><h1 class="small">${
-	    tldLink(tld)}: ${esc(name)}</h1></div>
+	    watched ? `<a href="${WATCHED_PATH}">${esc(tld)}</a>` : tldLink(tld)}: ${
+	    esc(name)}</h1></div>
 <p class="notice">${esc(latest.notice)}</p>
 ${shown(latest, same ? "Proof" : "Latest proof", "latest")}
 ${same ? "" : shown(first, "First proof", "first")}
 <section class="folds">${fold(PROOFS)}</section>` });
+}
+
+// Whether a domain that we watch is our own.
+const ours = (w: Watched): string => w.ours ?
+    ` <span class="ours">ours</span>` : "";
+
+const DAY = 86_400_000;
+const LANE = 30;
+// Which colour a bar has.
+type Kind = "pq18" | "pq19" | "usual" | "no";
+
+// The domains that we watch over time, each with a bar for each pair, as far
+// back as we have looked. Widths are shares of the column, and the words in it
+// keep their size on a narrow screen.
+export function domains(data: Data): string {
+	const { registries, watched } = data;
+	const at = (day: string) => Date.parse(day) / DAY;
+	const looked = watched.filter((w) => w.firstLooked !== null);
+	const last = Math.max(...looked.map((w) => at(w.lastLooked!)));
+	// At least four weeks, so that a new one does not fill it.
+	const first = Math.min(last - 27, ...looked.map((w) => at(w.firstLooked!)));
+	const days = last - first + 1;
+	const x = (day: number) => `${(100 * (day - first) / days).toFixed(2)}%`;
+	const day = (n: number) => inWords(new Date(n * DAY).toISOString()
+	    .slice(0, 10));
+	const kind = (p: Pair): Kind => registries.denies(p).length > 0 ? "no" :
+	    p.algorithm === 18 ? "pq18" : p.algorithm === 19 ? "pq19" : "usual";
+	const used = new Set(watched.flatMap((w) => w.spans.map(kind)));
+	const name = (n: number) => registries.value("algorithms", n).name;
+	const KEY: [Kind, string][] = [["pq18", name(18)], ["pq19", name(19)],
+	    ["usual", "Traditional or private-use"], ["no", "Would be denied"]];
+	const strip = (w: Watched) => {
+		if (w.firstLooked === null)
+			return "Not looked up yet.";
+		// Each bar goes in the first lane that is free.
+		const lanes: number[] = [];
+		const bars = w.spans.map((s) => {
+			const [a, b] = [at(s.first), at(s.last) + 1];
+			let lane = lanes.findIndex((end) => end <= a);
+			if (lane < 0)
+				lane = lanes.length;
+			lanes[lane] = b;
+			const y = lane * LANE;
+			const title = `${pairName(registries.value("algorithms",
+			    s.algorithm), registries.value("digests",
+			    s.digestType))}, ${inWords(s.first)} to ${
+			    inWords(s.last)}`;
+			return `<a href="${esc(watchedProof(w.name, s))}" aria-label="${
+			    esc(title)}"><title>${esc(title)}</title><rect class="${
+			    kind(s)}" x="${x(a)}" y="${y + 1}" width="${
+			    (100 * (b - a) / days).toFixed(2)}%" height="${LANE - 2
+			    }" rx="4"/>${(b - a) / days < 0.1 ? "" :
+			    `<text class="on-${kind(s)}" x="${x((a + b) / 2)
+			    }" y="${y + 20}">${s.algorithm}/${s.digestType
+			    }</text>`}</a>`;
+		});
+		const h = Math.max(1, lanes.length) * LANE;
+		return `<svg width="100%" height="${h}"><line x1="${
+		    x(at(w.firstLooked))}" x2="${x(at(w.lastLooked!) + 1)
+		    }" y1="${h / 2}" y2="${h / 2}"/>${bars.join("")}</svg>`;
+	};
+	return page({ title: "Domains that tldparams watches", path: WATCHED_PATH,
+	    names: true, fresh: data.fresh, body: `<div class="title"><h1
+class="small">Domains we watch</h1><p>${watched.length === 0 ?
+	    "There are none yet." : WATCHED_WORDS}</p></div>
+${watched.length === 0 ? `<p><a class="button" href="/contribute">How to
+contribute</a></p>` : `<section>
+<table class="lines watch"><thead><tr><th scope="col">Domain</th><th scope="col">${
+	    looked.length === 0 ? "" : `<span>${day(first)}</span><span>${
+	    day(last)}</span>`}</th></tr></thead><tbody>
+${watched.map((w) => `<tr><th scope="row">${w.source === undefined ? esc(w.name) :
+	    `<a href="${esc(w.source)}">${esc(w.name)}</a>`}${ours(w)}<small>${
+	    `<a href="${esc(zonePath(w.zone))}">${esc(zoneName(w.zone))}</a>`}. ${esc(WAYS[w.how])}.</small></th><td>${strip(w)}</td></tr>`)
+	    .join("\n")}
+</tbody></table>
+<p class="key watch">${KEY.filter(([k]) => used.has(k)).map(([k, words]) =>
+	    `<span><svg width="14" height="14"><rect class="${k
+	    }" width="14" height="14" rx="3"/></svg>${esc(words)}</span>`).join("\n")}</p>
+</section>`}` });
 }
 
 // Our own words, so an address in them is one to follow, and marks are marks.
@@ -817,10 +956,10 @@ ${CONTRIBUTE.map(({ title, parts }) => `<h2>${esc(title)}</h2>${parts.map((p) =>
 }
 
 export function status(s: Status): string {
-	const link = (zone: string | null, name: string) =>
+	const link = ({ zone, watched }: Problem, name: string) =>
 	    // CZDS has no page here.
 	    zone === null ? esc(name) :
-	    `<a href="${esc(zonePath(zone))}">${esc(name)}</a>`;
+	    `<a href="${esc(watched ? WATCHED_PATH : zonePath(zone))}">${esc(name)}</a>`;
 	return page({ title: "Status of tldparams", path: "/status",
 	    body: `<div class="title"><h1 class="small">Status</h1></div>
 <section><p class="sub">${esc(summary(s))} ${esc(lastList(s))}</p>
@@ -834,7 +973,7 @@ ${s.problems.length === 0 ? "" : `<section><h2>Not working</h2>
 <div class="wide"><table class="lines"><thead><tr><th scope="col">Zone</th>
 <th scope="col">Last worked</th><th scope="col">What we know</th></tr></thead>
 <tbody>${s.problems.map((p) => `<tr><th scope="row">${
-	    link(p.zone, problemName(p, zoneName))}</th><td>${p.worked === null ?
+	    link(p, problemName(p, zoneName))}</th><td>${p.worked === null ?
 	    "Never" : inWords(p.worked)}</td><td>${esc(p.detail)}</td></tr>`)
 	    .join("\n")}</tbody></table></div></section>`}` });
 }

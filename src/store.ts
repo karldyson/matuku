@@ -27,7 +27,7 @@
 
 import type { Registry, Which } from "./iana.ts";
 import type { Offers } from "./offers.ts";
-import type { Proof, Wanted } from "./proof.ts";
+import type { Look, Proof, Received, Wanted } from "./proof.ts";
 import { unread, type Report } from "./report.ts";
 import { ROOT } from "./transfers.ts";
 
@@ -49,6 +49,8 @@ export interface Store {
 	// The pairs seen on a day whose last proof is from before it, by zone,
 	// each with the name that proved it, or none if it never had a proof.
 	overdue(day: string): Promise<Wanted[]>;
+	// What came of looking up a domain that we watch, or why nothing did.
+	looked(day: string, name: string, look: Look | string): Promise<void>;
 }
 
 // What every proof carries, since it names a domain (decision 0003).
@@ -57,9 +59,25 @@ export const NOTICE = "This names a domain found in a zone that we read. " +
     "You may not use it for marketing, to send mail, to make calls or for " +
     "any other kind of solicitation.";
 
+// The same, for a domain that we watch.
+export const WATCH_NOTICE = "This names a domain that we watch. " +
+    "It is published only as evidence of what a TLD's registry accepts. " +
+    "You may not use it for marketing, to send mail, to make calls or for " +
+    "any other kind of solicitation.";
+
 // Where in R2 the proofs of a pair are. No TLD is called _root.
 export const proofObject = (tld: string, pair: string): string =>
     `proofs/${tld === ROOT ? "_root" : tld}/${pair}`;
+
+// And those of a domain that we watch.
+export const watchedObject = (name: string, pair: string): string =>
+    `watched/${name}/${pair}`;
+
+const JSON_TYPE = { httpMetadata: { contentType: "application/json" } };
+
+const answersJson = (answers: Received[]) => answers.map((a) => ({
+    question: a.question, server: a.server, at: new Date(a.at).toISOString(),
+    response: base64(a.response) }));
 
 export class CloudStore implements Store {
 	db: D1Database;
@@ -181,12 +199,17 @@ export class CloudStore implements Store {
 		const totals = await all(`SELECT tld, algorithm, digest_type,
 		    delegations FROM totals WHERE day = ?
 		    ORDER BY tld, algorithm, digest_type`);
+		const looks = await all(`SELECT name, why FROM watched
+		    WHERE last_tried = ? ORDER BY name`);
+		const watched = await all(`SELECT name, algorithm, digest_type
+		    FROM watched_pairs WHERE ? BETWEEN first AND last
+		    ORDER BY name, algorithm, digest_type`);
 		await this.bucket.put(
 		    `totals/${day.slice(0, 4)}/${day}.json`,
 		    JSON.stringify({ day, offered: offered.map((o) => o.tld),
 			readings: readings.map(({ day: _, ...r }) => r),
-			totals }),
-		    { httpMetadata: { contentType: "application/json" } });
+			totals, looks, watched }),
+		    JSON_TYPE);
 	}
 
 	async registry(which: Which, xml: string, parsed: Registry,
@@ -254,6 +277,69 @@ export class CloudStore implements Store {
 		return [...zones.values()];
 	}
 
+	async looked(day: string, name: string, look: Look | string):
+	    Promise<void> {
+		if (typeof look === "string") {
+			await this.db.prepare(`
+				INSERT INTO watched (name, last_tried, why)
+				VALUES (?, ?, ?)
+				ON CONFLICT DO UPDATE SET
+				    last_tried = excluded.last_tried,
+				    why = excluded.why`)
+			    .bind(name, day, look).run();
+			return;
+		}
+		const at = look.answers[0]!;
+		for (const { algorithm, digestType } of look.pairs) {
+			const pair = `${algorithm}-${digestType}`;
+			const object = watchedObject(name, pair);
+			const body = JSON.stringify({ notice: WATCH_NOTICE,
+			    zone: look.zone, algorithm, digestType, name,
+			    verdict: look.verdict,
+			    answers: answersJson(look.answers) });
+			// The first proof is there for good.
+			if (await this.bucket.head(`${object}/first.json`) === null)
+				await this.bucket.put(`${object}/first.json`,
+				    body, JSON_TYPE);
+			await this.bucket.put(`${object}/latest.json`, body,
+			    JSON_TYPE);
+		}
+		// A pair that was there the last time we looked goes on, and any
+		// other begins today. Days on which we learnt nothing are no gap.
+		await this.db.batch([
+			this.db.prepare(`
+				INSERT INTO watched_pairs (name, algorithm,
+				    digest_type, first, last, proved_at, server,
+				    verdict)
+				SELECT ?1, value ->> 'algorithm',
+				    value ->> 'digestType', coalesce((SELECT max(p.first)
+					FROM watched_pairs AS p
+					JOIN watched AS w USING (name)
+					WHERE p.name = ?1 AND
+					    p.algorithm = value ->> 'algorithm' AND
+					    p.digest_type = value ->> 'digestType' AND
+					    p.last = w.last_looked), ?2),
+				    ?2, ?4, ?5, ?6
+				FROM json_each(?3) WHERE true
+				ON CONFLICT DO UPDATE SET last = excluded.last,
+				    proved_at = excluded.proved_at,
+				    server = excluded.server,
+				    verdict = excluded.verdict`)
+			    .bind(name, day, JSON.stringify(look.pairs), at.at,
+				at.server, look.verdict),
+			this.db.prepare(`
+				INSERT INTO watched (name, first_looked,
+				    last_looked, last_tried)
+				VALUES (?1, ?2, ?2, ?2)
+				ON CONFLICT DO UPDATE SET
+				    first_looked = coalesce(first_looked,
+					excluded.first_looked),
+				    last_looked = excluded.last_looked,
+				    last_tried = excluded.last_tried,
+				    why = NULL`).bind(name, day),
+		]);
+	}
+
 	async proofs(proofs: Proof[]): Promise<void> {
 		if (proofs.length === 0)
 			return;
@@ -264,17 +350,13 @@ export class CloudStore implements Store {
 			const body = JSON.stringify({ notice: NOTICE, tld: p.tld,
 			    algorithm: p.algorithm, digestType: p.digestType,
 			    name: p.name, verdict: p.verdict,
-			    answers: p.answers.map((a) => ({
-				question: a.question, server: a.server,
-				at: new Date(a.at).toISOString(),
-				response: base64(a.response) })) });
+			    answers: answersJson(p.answers) });
 			const at = proofObject(p.tld, pair.replace("/", "-"));
-			const type = { httpMetadata:
-			    { contentType: "application/json" } };
 			if (!before?.has(pair))
 				await this.bucket.put(`${at}/first.json`, body,
-				    type);
-			await this.bucket.put(`${at}/latest.json`, body, type);
+				    JSON_TYPE);
+			await this.bucket.put(`${at}/latest.json`, body,
+			    JSON_TYPE);
 		}
 		await this.db.prepare(`
 			INSERT INTO proofs (tld, algorithm, digest_type,

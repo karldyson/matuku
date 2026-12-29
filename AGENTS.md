@@ -26,6 +26,9 @@ than the evidence shows.
   `src/statements.ts`, which reads and checks it (decision 0005).
 - `zones.json`: zones below a TLD in which names are registered, and
   `src/below.ts`, which reads it (decision 0006).
+- `examples.json`: single domains that we look up every day, and
+  `src/examples.ts`, which reads and checks it (decision 0008). `look()` in
+  `src/proof.ts` asks, and `watch()` in `src/run.ts` says when.
 - `src/czds.ts`: CZDS's token and list of zones.
 - `src/offers.ts`: which zones CZDS has offered, and when.
 - `src/report.ts`: reading and checking a report, and whether its zone was
@@ -157,6 +160,12 @@ than the evidence shows.
   by the names that proved it before, and logs an error that says which.
 - Reports arrive at any time, so in `src/run.ts` read the state and save it
   with no other wait in between, or one of them is lost.
+- A pair that only a watched domain shows is a `Sighting` with `watched` set:
+  its `delegations` counts those domains, and never the zone's. `byZone` has
+  none of them, and `seenInWatched` has only them (decision 0008).
+- Put no domain in `examples.json` whose owner has not made it public for this
+  or agreed, and nothing there that came by private e-mail (Joe, 29 December
+  2026). Tests use made-up names.
 - The Container's run is over when it stops by itself, not when every zone has
   been reported on: a zone with two servers may be reported on twice.
 - `/status` works out what is broken from what was last read, each time it is

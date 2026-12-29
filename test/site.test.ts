@@ -27,6 +27,7 @@ import { ICONS } from "../src/icons.ts";
 import { answerKept, keyOf, type Kept } from "../src/cache.ts";
 import { typeOf } from "../src/data.ts";
 import { parseRegistry, type Entry, type Registry } from "../src/iana.ts";
+import type { Example } from "../src/examples.ts";
 import { NO_OFFERS, update } from "../src/offers.ts";
 import { FIRST_HOUR } from "../src/run.ts";
 import { answer } from "../src/site.ts";
@@ -66,12 +67,13 @@ const says = (tld: string, accepts: number[], refuses: number[]):
     quotation: "\u3042 <b>", lang: "ja", translation: "Yes & no" });
 
 async function make(options: { empty?: boolean; unread?: boolean;
-    statements?: Statement[]; below?: string[] } = {}) {
+    statements?: Statement[]; below?: string[]; examples?: Example[] } = {}) {
 	const { db, d1 } = await database();
 	const bucket = new MemoryBucket();
 	const store = new CloudStore(d1, bucket as unknown as R2Bucket);
 	const site = { DB: d1, BUCKET: bucket as unknown as R2Bucket,
-	    statements: options.statements ?? [], below: options.below ?? [] };
+	    statements: options.statements ?? [], below: options.below ?? [],
+	    examples: options.examples ?? [] };
 	const ask = (path: string, method = "GET", now?: number) => answer(
 	    new Request(`https://tldparams.org${path}`, { method }), site, now);
 	const get = async (path: string, now?: number) =>
@@ -542,7 +544,7 @@ test("the cache tells apart what the front page tells apart", () => {
 	assert.equal(new Set(all.map(key)).size, all.length);
 	for (const same of ["type=special&type=&type=cc&type=g", "name=", "x=1",
 	    "by=no", "page=1", "name=.",
-	    "info=zone&info=none&info=registry&type=g&type=cc&type=special"])
+	    "info=zone&info=none&info=registry&info=domain&type=g&type=cc&type=special"])
 		assert.equal(key(same), key(""), same);
 	assert.equal(key("name=CO&type=cc"), key("type=cc&type=cc&name=co."));
 });

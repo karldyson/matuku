@@ -44,6 +44,7 @@ import { TRUST_ANCHORS, type TrustAnchor } from "./dns/registry.ts";
 import { decodeMessage, encodeQuery, nameText, parseName, type Message } from
     "./dns/wire.ts";
 import { unread, type Candidates, type Report } from "./report.ts";
+import type { Example } from "./examples.ts";
 import type { Store } from "./store.ts";
 
 const A = 1, NS = 2, SOA = 6, AAAA = 28, DS = 43, RRSIG = 46, DNSKEY_TYPE = 48;
@@ -78,6 +79,16 @@ export interface Proof {
 	// The one with the DS, then the DNSKEY and DS of the zone, and of each
 	// zone above it, and last the root's DNSKEY. A proof from the root zone
 	// has only the first and last.
+	answers: Received[];
+}
+
+// What a registry's zone has for a domain that we watch. There may be no pairs,
+// and then the first answer is all there is.
+export interface Look {
+	name: string;
+	zone: string;
+	pairs: { algorithm: number; digestType: number }[];
+	verdict: Verdict;
 	answers: Received[];
 }
 
@@ -175,6 +186,29 @@ export class Prover {
 			left = next;
 		}
 		return { proofs, failed };
+	}
+
+	// Which pairs a domain's DS records have now. They have to be signed by the
+	// registry's zone, and to validate, as for any other proof. That there are
+	// none is only what the zone's server says, and is not proved.
+	async look({ name, zone }: Example): Promise<Look> {
+		const servers = await this.servers(zone);
+		let [answer] = await this.ask(servers, [[name, SOA]]);
+		if (answersItself(answer!))
+			[answer] = await this.ask(servers, [[name, DS]]);
+		const owner = lowerName(parseName(name));
+		if (says(answer!, owner, lowerName(parseName(zone))))
+			return { name, zone, pairs: [], verdict: "valid",
+			    answers: [answer as Received] };
+		const found = rdatas(answer!, owner, DS).map(parseDS)
+		    .filter((d) => d !== null);
+		const up = lowerName(parseName(zone));
+		const keys = await this.keysAbove(up);
+		const verdict = await this.check(answer!, owner, DS, up, keys);
+		const pairs = new Map(found.map(({ algorithm, digestType }) =>
+		    [`${algorithm}/${digestType}`, { algorithm, digestType }]));
+		return { name, zone, pairs: [...pairs.values()], verdict,
+		    answers: [answer as Received, ...keys.answers] };
 	}
 
 	// Addresses of the TLD's servers that a Worker can reach.
@@ -418,6 +452,38 @@ export async function proveZones(t: Transport, store: Store,
 	return queue.length;
 }
 
+// Look up domains that we watch, and keep what is found. It returns the names of
+// those that it learnt something of. These names are public, so they may be
+// logged.
+export async function lookAll(t: Transport, store: Store, day: string,
+    examples: Example[], log: (message: string,
+	details?: Record<string, unknown>) => void,
+    anchors = TRUST_ANCHORS): Promise<string[]> {
+	const end = t.now() + LONGEST;
+	const prover = new Prover(t, anchors);
+	const done: string[] = [];
+	for (const e of examples) {
+		if (t.now() >= end) {
+			log("no time for every domain that we watch",
+			    { left: examples.slice(examples.indexOf(e)).length });
+			break;
+		}
+		let look: Look | null = null;
+		let why = "";
+		try {
+			look = await prover.look(e);
+		} catch (x) {
+			why = x instanceof NoProof ? x.message : kind(x);
+			log("could not look up a domain that we watch",
+			    { name: e.name, why });
+		}
+		await store.looked(day, e.name, look ?? why);
+		if (look !== null)
+			done.push(e.name);
+	}
+	return done;
+}
+
 // What sort of error it is, since its message might quote a name.
 function kind(e: unknown): string {
 	return e instanceof Error ? e.constructor.name : typeof e;
@@ -473,6 +539,26 @@ function answersItself(answer: Received | Error): boolean {
 	} catch {
 		return false;
 	}
+}
+
+// Whether an answer says that a name has no DS records: a referral without them,
+// or an authoritative answer that has none or that the name is not there. The
+// resolver's word is enough if it validated it.
+function says(answer: Received | Error, name: Name, zone: Name): boolean {
+	const m = read(answer);
+	if ((m.rcode !== 0 && m.rcode !== 3) || m.header.tc ||
+	    section(m).some((r) => r.type === DS || r.type === RRSIG &&
+		r.rdata.startsWith("DS ")))
+		return false;
+	if ((answer as Received).server === RESOLVER)
+		return m.header.ad;
+	// A referral has to be for the name, and not to the zone that we asked or
+	// one above it, as from a server that no longer has it.
+	return isReferral(m) && m.rcode === 0 ? m.authority.some((r) => r.type === NS &&
+	    sameName(ownerOf(r), name)) : m.header.aa &&
+	    (m.rcode === 3 || m.question[0]?.type === DS) &&
+	    m.answer.length === 0 && m.authority.some((r) => r.type === SOA &&
+		sameName(ownerOf(r), zone));
 }
 
 function records(answer: Received, type: number): Message["answer"] {
