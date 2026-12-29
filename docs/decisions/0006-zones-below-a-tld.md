@@ -34,8 +34,9 @@ The rest was built on 29 December 2026:
   page, at `/ds/zone/com.example`.
 - A pair's page lists zones, and counts TLDs.
 - A zone that a registry may report on (`reporters.json`) is one that we know
-  of, whether it is in `zones.json` or not. If we read the TLD's own zone
-  ourselves, it has to be in `zones.json` too, or its DS records count.
+  of, whether it is in `zones.json` or not. If our own
+  Container reads the TLD's zone, list the zone below it in `zones.json` too:
+  that is what leaves its DS records out of the TLD's totals.
 
 A registry's statement is still about a TLD, and is shown on that TLD's page
 alone. It can name a zone once a registry says something of one.

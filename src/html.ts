@@ -413,7 +413,7 @@ scope="col">Domains</th><th scope="col">Last read</th>${columns.map(([v]) =>
 	    valueLabel(v)}</span></a></th>`).join("")}</tr></thead>
 <tbody>
 ${data.zones.map((z) => `<tr><th scope="row">${!isBelow(z.tld) ?
-	    (sum && z.lastRead !== null ? `<a href="#evidence">.${esc(z.tld)}</a>` :
+	    (sum && seen.has(z.tld) ? `<a href="#evidence">.${esc(z.tld)}</a>` :
 	    `.${esc(z.tld)}`) : tldLink(z.tld)}</th><td class="n">${
 	    z.delegations === null ? "" : count(z.delegations)}<td>${
 	    z.lastRead ?? ""}${columns.map(([v]) =>

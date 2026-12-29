@@ -1156,6 +1156,12 @@ test("a TLD may have zones of which we have read only some", async () => {
 	assert.doesNotMatch(au, /Do you run|CZDS has never|id="evidence"/);
 	assert.match(rowOf((await listed(get, "/?name=au")).table, ">au<"),
 	    /<td class="n">7</);
+	// Nor is there evidence to lead to if its own zone has no DS records.
+	assert.doesNotMatch(au, /#evidence/);
+	await store.readings("2026-12-27", [report("au", { signed: 0,
+	    pairs: "" })]);
+	assert.match(await get("/ds/tld/au"), /We have read 2 of its 2 zones/);
+	assert.doesNotMatch(await get("/ds/tld/au"), /evidence"/);
 });
 
 test("a registry can read how to contribute", async () => {
