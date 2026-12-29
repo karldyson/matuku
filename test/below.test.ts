@@ -21,7 +21,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BELOW, belowVariable, wrongBelow } from "../src/below.ts";
+import { BELOW, belowVariable, wrongBelow, zoneFor } from "../src/below.ts";
 import { MAX_VARIABLE } from "../src/run.ts";
 
 test("every zone in zones.json can be used, and is there once", () => {
@@ -44,4 +44,14 @@ test("a zone that is not directly below its TLD is refused", () => {
 		    JSON.stringify(bad));
 		assert.equal(belowVariable([{ ...good, ...bad }]), "");
 	}
+});
+
+test("a domain is in the longest zone of a registry above it", () => {
+	const below = ["b.example", "c.b.example"];
+	for (const [domain, zone] of [["a.example", "example"],
+	    ["a.b.example", "b.example"], ["a.c.b.example", "c.b.example"],
+	    ["b.example", "example"], ["ab.example", "example"],
+	    ["x.other.example", "example"]] as const)
+		assert.equal(zoneFor(domain, below), zone, domain);
+	assert.equal(zoneFor("a.law.pro"), "law.pro");
 });

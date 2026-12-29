@@ -47,6 +47,13 @@ export const KNOWN_BELOW: string[] = [...new Set([
     ...BELOW.flatMap((b) => b.zones),
     ...REPORTERS.flatMap((r) => r.zones).filter((z) => z.includes("."))])];
 
+// The registry's zone that a domain is in, or would be: the longest one that we
+// know of, or else its TLD.
+export const zoneFor = (domain: string, below = KNOWN_BELOW): string =>
+    below.filter((z) => domain.endsWith(`.${z}`))
+	.sort((a, b) => b.length - a.length)[0] ??
+    domain.slice(domain.lastIndexOf(".") + 1);
+
 // Why an entry is not one that we can use, or null.
 export function wrongBelow(b: Below): string | null {
 	if (b.zones.length === 0)

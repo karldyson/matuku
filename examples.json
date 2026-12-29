@@ -1,7 +1,6 @@
 [
 	{
-		"name": "hopcount.ca",
-		"zone": "ca",
+		"domain": "hopcount.ca",
 		"how": "registrar",
 		"owner": {
 			"name": "Joe Abley",
@@ -10,8 +9,7 @@
 		}
 	},
 	{
-		"name": "strandkip.nl",
-		"zone": "nl",
+		"domain": "strandkip.nl",
 		"how": "registrar",
 		"owner": {
 			"name": "Joe Abley",

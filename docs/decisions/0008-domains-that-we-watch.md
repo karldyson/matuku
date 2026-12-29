@@ -7,14 +7,14 @@
 
 We look up a short list of single domains by name every day, whether or not
 we can read the zones that they are in, and record whatever DS records the
-registry has for each. The list is `examples.json`, and it is changed by pull
-request, which `/contribute` invites people to send for their own domains
-(Joe, 29 December 2026). An entry has the domain's `name`, the registry's `zone` that it is
-in, `how` its DS records got there (`registrar`, `cds`, `cdnskey` or
-`unknown`), and either its `owner` or a `source`, a link to where the owner
-made it public. An owner is a `name`, an `email` if they like, and `credit`,
-which is true if they want to be thanked by name on the site. One of
-our own has `ours` in place of a source.
+registry has for each. The list is `examples.json`, and it is changed by
+pull request, which `/contribute` invites people to send for their own
+domains (Joe, 29 December 2026). An entry has the `domain`, `how` its DS
+records got there (`registrar`, `cds`, `cdnskey` or `unknown`), and either
+its `owner` or a `source`, a link to where the owner made it public. An
+owner is a `name`, an `email` if they like, and `credit`, which is true if
+they want to be thanked by name on the site. One of our own has `ours` in
+place of a source.
 
 - **The list never says what we expect to find.** The DNS says that.
 - **Only names that are public for this purpose, or whose owner agrees.**
@@ -23,9 +23,13 @@ our own has `ours` in place of a source.
   with `credit`. The list itself is public, and `/contribute` says so. An
   address is in it only if its owner wants it there, as Joe does (Joe,
   29 December 2026).
-- **The parent has to be a registry's zone**: a TLD, or one in `zones.json`.
+- **The list does not say which zone a domain is in** (Joe, 29 December 2026),
+  since we can work it out: the longest name above it that is in `zones.json`
+  or reported on by its registry, or else the TLD.
+- **That has to be the zone with the DS record.**
   A DS record in anybody else's zone says nothing of the TLD. The proof holds
-  us to it, since the zone in the list has to have signed the DS records.
+  us to it, since that zone has to have signed the DS records, and otherwise the
+  lookup fails and `/status` says so.
 - **A registry's own domain counts only if it came in by a door that is open to
   everyone.**
 - **A handful for each TLD, chosen by hand.** This is not a way to look up

@@ -200,14 +200,13 @@ export const CONTRIBUTE: { title: string; parts: Part[] }[] = [
 	    "type that is rare in its TLD? Please send us a pull request that " +
 	    "adds it to the list that we look up every day, " +
 	    `${SOURCE}/blob/main/examples.json:`,
-	    { code: "{\n  \"name\": \"interesting.example\",\n" +
-		"  \"zone\": \"example\",\n  \"how\": \"registrar\",\n" +
+	    { code: "{\n  \"domain\": \"interesting.example\",\n" +
+		"  \"how\": \"registrar\",\n" +
 		"  \"owner\": {\n    \"name\": \"Your Name\",\n" +
 		"    \"email\": \"you@interesting.example\",\n" +
 		"    \"credit\": false\n  }\n}" },
-	    "`zone` is the TLD, or the registry\u2019s zone below it that has your " +
-	    "DS record. `how` is how the record got there: `registrar`, `cds`, " +
-	    "`cdnskey` or `unknown`. Set `credit` to true if you want us to thank " +
+	    "`how` is how your DS record got into the registry\u2019s zone: " +
+	    "`registrar`, `cds`, `cdnskey` or `unknown`. Set `credit` to true if you want us to thank " +
 	    "you by name here. If not, this site shows neither your name nor your " +
 	    "address, but **anyone can read the list on GitHub**, so leave out " +
 	    "`email` if you would rather.",
@@ -339,7 +338,7 @@ export const watchedProofIn = (data: Data, p: Pair, zone?: string):
     string | undefined => data.watched
 	.filter((w) => zone === undefined || w.zone === zone)
 	.flatMap((w) => w.spans.filter((s) => key(s) === key(p))
-	    .map((s) => ({ at: s.provedAt, path: watchedProof(w.name, s) })))
+	    .map((s) => ({ at: s.provedAt, path: watchedProof(w.domain, s) })))
 	.sort((a, b) => b.at - a.at)[0]?.path;
 
 export const WATCHED_WORDS = "Each is looked up in the DNS every day. A bar is " +

@@ -36,30 +36,27 @@ import { dsFor, genKey, rd, T, world, Zone, type Server } from
 import { database, Fake, iana, manyTlds, MemoryBucket, report } from
     "./helpers.ts";
 
-const ONE: Example = { name: "one.example", zone: "example", how: "cdnskey",
+const ONE: Example = { domain: "one.example", how: "cdnskey",
     source: "https://one.example/why?a&b" };
-const OURS: Example = { name: "two.example", zone: "example", how: "registrar",
+const OURS: Example = { domain: "two.example", how: "registrar",
     ours: true };
 
 test("every domain in the list is one that we can use", () => {
 	for (const e of EXAMPLES)
-		assert.equal(wrongExample(e), null, e.name);
-	assert.equal(new Set(EXAMPLES.map((e) => e.name)).size, EXAMPLES.length);
+		assert.equal(wrongExample(e), null, e.domain);
+	assert.equal(new Set(EXAMPLES.map((e) => e.domain)).size, EXAMPLES.length);
 	assert.equal(wrongExample(ONE), null);
 	assert.equal(wrongExample(OURS), null);
 	assert.equal(wrongExample({ ...ONE, source: undefined,
 	    owner: { name: "A" } }), null);
 	const below = ["com.example"];
-	const c = { ...ONE, name: "a.com.example", zone: "com.example" };
+	const c = { ...ONE, domain: "a.com.example" };
 	assert.equal(wrongExample(c, below), null);
 	for (const [change, why] of [
-	    [{ name: "One.example" }, /not a domain name/],
-	    [{ name: "example" }, /not a domain name/],
-	    [{ name: "one.example." }, /not a domain name/],
-	    [{ zone: "test" }, /not in that zone/],
-	    [{ zone: "ample" }, /not in that zone/],
-	    [{ name: "a.b.example", zone: "b.example" }, /not a registry/],
-	    [{ name: "com.example" }, /own zone/],
+	    [{ domain: "One.example" }, /not a domain name/],
+	    [{ domain: "example" }, /not a domain name/],
+	    [{ domain: "one.example." }, /not a domain name/],
+	    [{ domain: "com.example" }, /own zone/],
 	    [{ how: "toString" }, /how it got in/],
 	    [{ source: undefined }, /made public/],
 	    [{ owner: { name: " " } }, /no name/],
@@ -148,11 +145,11 @@ test("a domain's pairs are whatever the registry's server says, proved",
 });
 
 test("no DS record is an answer, and no answer is not", async () => {
-	const bare = { ...ONE, name: "bare.example" };
+	const bare = { ...ONE, domain: "bare.example" };
 	const { prover } = await dns();
-	for (const name of ["bare.example", "nobody.example"]) {
-		const look = await prover.look({ ...ONE, name });
-		assert.deepEqual([look.pairs, look.answers.length], [[], 1], name);
+	for (const domain of ["bare.example", "nobody.example"]) {
+		const look = await prover.look({ ...ONE, domain });
+		assert.deepEqual([look.pairs, look.answers.length], [[], 1], domain);
 	}
 	// A server that refuses, or that sends us back up to the root zone.
 	const up = (r: Uint8Array) => {
@@ -163,10 +160,10 @@ test("no DS record is an answer, and no answer is not", async () => {
 	for (const server of [{ refuse: true }, { mangle: up }] as Partial<Server>[]) {
 		const { prover } = await dns(server);
 		await assert.rejects(prover.look({ ...bare,
-		    name: "nobody.example" }));
+		    domain: "nobody.example" }));
 	}
 	// A name below somebody's own zone, which is all that a referral says.
-	await assert.rejects(prover.look({ ...bare, name: "deep.bare.example" }));
+	await assert.rejects(prover.look({ ...bare, domain: "deep.bare.example" }));
 	// The resolver's word is no good unless it validated it.
 	for (const ad of [true, false]) {
 		const { t, prover } = await dns({ silent: true });
@@ -185,7 +182,7 @@ test("no DS record is an answer, and no answer is not", async () => {
 
 test("a DS record in somebody's own zone says nothing of the TLD", async () => {
 	const { prover } = await dns();
-	const deep = await prover.look({ ...ONE, name: "deep.own.example" })
+	const deep = await prover.look({ ...ONE, domain: "deep.own.example" })
 	    .then(pairs, () => "failed");
 	assert.equal(deep, "failed");
 });
@@ -461,7 +458,7 @@ test("each is looked up once a day, ours each hour, and a failure is retried",
 	await fake.hour();
 	assert.deepEqual(names(), ["one.example", "two.example"]);
 	// One that has none is a success, though nothing has to validate.
-	fake.examples = [{ ...ONE, name: "bare.example" }];
+	fake.examples = [{ ...ONE, domain: "bare.example" }];
 	fake.later(1);
 	await fake.hour();
 	assert.deepEqual(fake.state!.watched!.names, ["bare.example"]);
@@ -475,10 +472,10 @@ test("each is looked up once a day, ours each hour, and a failure is retried",
 
 test("what is found is stored, and what fails says why", async () => {
 	const { t, anchors } = await dns();
-	const { store, data } = await make([ONE, { ...ONE, name: "deep.own.example" }]);
+	const { store, data } = await make([ONE, { ...ONE, domain: "deep.own.example" }]);
 	const logs: unknown[] = [];
 	const done = await lookAll(t, store, "2026-12-27", [ONE, { ...ONE,
-	    name: "deep.own.example" }], (m, d) => logs.push([m, d?.name]), anchors);
+	    domain: "deep.own.example" }], (m, d) => logs.push([m, d?.name]), anchors);
 	assert.deepEqual(done, ["one.example"]);
 	assert.deepEqual(logs, [["could not look up a domain that we watch",
 	    "deep.own.example"]]);

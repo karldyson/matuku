@@ -44,6 +44,7 @@ import { TRUST_ANCHORS, type TrustAnchor } from "./dns/registry.ts";
 import { decodeMessage, encodeQuery, nameText, parseName, type Message } from
     "./dns/wire.ts";
 import { unread, type Candidates, type Report } from "./report.ts";
+import { zoneFor } from "./below.ts";
 import type { Example } from "./examples.ts";
 import type { Store } from "./store.ts";
 
@@ -191,7 +192,8 @@ export class Prover {
 	// Which pairs a domain's DS records have now. They have to be signed by the
 	// registry's zone, and to validate, as for any other proof. That there are
 	// none is only what the zone's server says, and is not proved.
-	async look({ name, zone }: Example): Promise<Look> {
+	async look({ domain: name }: Example): Promise<Look> {
+		const zone = zoneFor(name);
 		const servers = await this.servers(zone);
 		let [answer] = await this.ask(servers, [[name, SOA]]);
 		if (answersItself(answer!))
@@ -475,11 +477,11 @@ export async function lookAll(t: Transport, store: Store, day: string,
 		} catch (x) {
 			why = x instanceof NoProof ? x.message : kind(x);
 			log("could not look up a domain that we watch",
-			    { name: e.name, why });
+			    { name: e.domain, why });
 		}
-		await store.looked(day, e.name, look ?? why);
+		await store.looked(day, e.domain, look ?? why);
 		if (look !== null)
-			done.push(e.name);
+			done.push(e.domain);
 	}
 	return done;
 }
