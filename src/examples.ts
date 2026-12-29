@@ -1,0 +1,75 @@
+/*
+ * Copyright (c) 2026 Joe Abley
+ *
+ * Permission to use, copy, modify, and distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ *
+ * Where any part of this software is not protected by copyright, the
+ * author claims no rights in it, and anyone may use, copy, modify and
+ * distribute it for any purpose without restriction. The disclaimer
+ * above applies to it too.
+ */
+
+/*
+ * Single domains that we look up every day, whether or not we can read the
+ * zone that they are in: the list is examples.json, at the top of the
+ * repository (decision 0008). It never says what we expect to find, since
+ * the DNS says that.
+ */
+
+import list from "../examples.json" with { type: "json" };
+import { KNOWN_BELOW } from "./below.ts";
+
+// How a domain's DS records got into the registry's zone. These are different
+// doors, and one may be open while another is shut.
+export const WAYS = {
+	registrar: "Through a registrar",
+	cds: "Through CDS",
+	// The registry then makes the DS record.
+	cdnskey: "Through CDNSKEY, so the registry chose the digest type",
+	unknown: "We do not know how it got in",
+} as const;
+
+export interface Example {
+	// In lower case, with no final dot.
+	name: string;
+	// The registry's zone that has its DS records: a TLD, or a zone below one
+	// in which names are registered.
+	zone: string;
+	how: keyof typeof WAYS;
+	// Where its owner made it public. Ours need none.
+	source?: string;
+	// One of our own, for tests, which is looked up every hour.
+	ours?: boolean;
+}
+
+export const EXAMPLES = list as Example[];
+
+const NAME = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+// Why an entry is not one that we can use, or null. The tests hold the list to
+// it.
+export function wrongExample(e: Example, below = KNOWN_BELOW): string | null {
+	if (!NAME.test(e.name) || e.name.length > 253)
+		return "it is not a domain name";
+	if (!e.name.endsWith(`.${e.zone}`))
+		return "it is not in that zone";
+	if (e.zone.includes(".") && !below.includes(e.zone))
+		return "that is not a registry\u2019s zone";
+	if (below.includes(e.name))
+		return "it is a registry\u2019s own zone";
+	if (!Object.hasOwn(WAYS, e.how))
+		return "it does not say how it got in";
+	if (e.source === undefined ? !e.ours : !e.source.startsWith("https://"))
+		return "it does not say where it was made public";
+	return null;
+}

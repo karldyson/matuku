@@ -21,6 +21,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Example } from "../src/examples.ts";
 import { NO_OFFERS, update } from "../src/offers.ts";
 import type { Report } from "../src/report.ts";
 import { answer } from "../src/site.ts";
@@ -46,8 +47,8 @@ async function make() {
 	    get: async (path: string, now: number) => (await answer(new Request(
 		`https://tldparams.org${path}`), { DB: d1, BUCKET: bucket,
 		statements: [] }, now)).text(),
-	    look: (now: number, r = reporters, t = transfers) =>
-		status(d1, now, r, t),
+	    look: (now: number, r = reporters, t = transfers, e: Example[] = []) =>
+		status(d1, now, r, t, e),
 	    day: async (n: number, zones: string[], reports: Report[]) => {
 		const day = `2026-12-${n}`;
 		offers = update(offers, day, zones).offers;

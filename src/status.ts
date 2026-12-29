@@ -26,6 +26,8 @@
  * needs no reason for a zone to stop, and holds if nothing of ours has run.
  */
 
+import { loadWatched } from "./data.ts";
+import { EXAMPLES, type Example } from "./examples.ts";
 import { dayOf } from "./offers.ts";
 import type { Source } from "./report.ts";
 import { REPORTERS, type Reporter } from "./reporters.ts";
@@ -39,8 +41,9 @@ const DAY = 24 * HOUR;
 const RUN_DONE = 12 * HOUR;
 
 export interface Problem {
-	// The zone, or null for all those of CZDS.
+	// The zone, or a domain that we watch, or null for all those of CZDS.
 	zone: string | null;
+	watched?: true;
 	// The last day on which it worked, or null if it never has.
 	worked: string | null;
 	// What more we know, in a sentence.
@@ -48,7 +51,7 @@ export interface Problem {
 }
 
 export interface Part {
-	source: Source;
+	source: Source | "watched";
 	expected: number;
 	collected: number;
 }
@@ -74,8 +77,8 @@ interface Row {
 }
 
 export async function status(db: D1Database, now: number,
-    reporters: Reporter[] = REPORTERS, transfers: Transfer[] = TRANSFERS):
-    Promise<Status> {
+    reporters: Reporter[] = REPORTERS, transfers: Transfer[] = TRANSFERS,
+    examples: Example[] = EXAMPLES): Promise<Status> {
 	const [zones, days] = await db.batch<any>([
 		db.prepare(`
 			SELECT z.tld AS zone, t.last_read AS read,
@@ -111,10 +114,11 @@ export async function status(db: D1Database, now: number,
 	const yesterday = dayOf(now - DAY);
 	const silent = asked === undefined || asked.day < due;
 
-	const parts: Record<Source, Part> = {
+	const parts: Record<Part["source"], Part> = {
 	    czds: { source: "czds", expected: 0, collected: 0 },
 	    axfr: { source: "axfr", expected: 0, collected: 0 },
-	    registry: { source: "registry", expected: 0, collected: 0 } };
+	    registry: { source: "registry", expected: 0, collected: 0 },
+	    watched: { source: "watched", expected: 0, collected: 0 } };
 	const problems: (Problem & { since: string })[] = [];
 	for (const r of rows.values()) {
 		const source = reported.has(r.zone) ? "registry" :
@@ -144,6 +148,18 @@ export async function status(db: D1Database, now: number,
 			`CZDS last offered it to us on ${inWords(r.offered!)}.` :
 			detail(r, source, failed) });
 	}
+	for (const w of await loadWatched(db, examples)) {
+		parts.watched.expected++;
+		if (w.lastLooked !== null && w.lastLooked >= due) {
+			parts.watched.collected++;
+			continue;
+		}
+		problems.push({ zone: w.name, watched: true, worked: w.lastLooked,
+		    since: w.lastLooked ?? w.lastTried ?? "",
+		    detail: w.lastTried === null ? "We have not tried it yet." :
+			w.why === null ? "We have not tried it since." :
+			`On ${inWords(w.lastTried)}: ${w.why}.` });
+	}
 	if (silent)
 		problems.push({ zone: null, worked: asked?.day ?? null,
 		    since: asked?.day ?? "", detail: asked === undefined ?
@@ -172,17 +188,18 @@ function detail(r: Row, source: Source, failed: boolean): string {
 	    "We have not tried it since.";
 }
 
-const FROM: Record<Source, string> = { czds: "From CZDS",
+const FROM: Record<Part["source"], string> = { watched: "Domains that we watch",
+    czds: "From CZDS",
     axfr: "By zone transfer", registry: "Reported by registries" };
 
 export const partName = (p: Part): string => FROM[p.source];
 export const problemName = (p: Problem, name: (zone: string) => string):
-    string => p.zone === null ? "CZDS" : name(p.zone);
+    string => p.zone === null ? "CZDS" : p.watched ? p.zone : name(p.zone);
 
 // The numbers in a sentence.
 export function summary({ parts }: Status): string {
 	const sum = (k: "expected" | "collected") =>
-	    parts.reduce((n, p) => n + p[k], 0);
+	    parts.reduce((n, p) => n + (p.source === "watched" ? 0 : p[k]), 0);
 	const [got, of] = [sum("collected"), sum("expected")];
 	return got === of ? `All ${count(of)} zones were collected as expected ` +
 	    "in the last day." : `${count(got)} of ${count(of)} zones were ` +

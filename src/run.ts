@@ -38,7 +38,8 @@ import { authenticate, CzdsError, offered, USER_AGENT, type Fetch } from
 import { IanaError, parseRegistry, parseTlds, REGISTRIES, TLD_LIST,
     type Which } from "./iana.ts";
 import { dayOf, NO_OFFERS, update, type Offers } from "./offers.ts";
-import { proveAll, proveZones } from "./proof.ts";
+import { EXAMPLES, type Example } from "./examples.ts";
+import { lookAll, proveAll, proveZones } from "./proof.ts";
 import type { Answer } from "./receive.ts";
 import { parseReport, ReportError, unread, type Report } from "./report.ts";
 import { hashOf, newToken, REPORTERS, type Reporter } from
@@ -98,6 +99,8 @@ export interface State {
 	transferred?: string[];
 	// The last day on which again() had nothing left to do.
 	again?: string;
+	// The domains in examples.json that have been looked up on a day.
+	watched?: { day: string; names: string[] };
 	// Days whose files are still to be written.
 	unwritten?: string[];
 }
@@ -115,6 +118,8 @@ export interface World {
 	transfers?: Transfer[];
 	// The registries that may report, but for the tests.
 	reporters?: Reporter[];
+	// The domains to watch, but for the tests.
+	examples?: Example[];
 	fetch: Fetch;
 	now(): number;
 	load(): Promise<State | undefined>;
@@ -162,6 +167,7 @@ export function variables(links: Iterable<[string, string]>):
 
 // Called by the cron, hourly after CZDS's files are ready.
 export async function hour(world: World): Promise<void> {
+	await watch(world);
 	const state = structuredClone(await world.load() ?? NEW_STATE);
 	const now = world.now();
 	const day = dayOf(now);
@@ -234,6 +240,36 @@ export async function hour(world: World): Promise<void> {
 	await start(world, state, day, [...links.keys(), ...transfers.zones], {
 	    TOKEN: token, ...variables(links),
 	    ...(transfers.value === "" ? {} : { TRANSFERS: transfers.value }) });
+}
+
+// Look up the domains that we watch: each once a day, and ours each hour. This
+// has nothing to do with CZDS or the Container, so it waits for neither. One
+// that could not be looked up is tried again the next hour.
+async function watch(world: World): Promise<void> {
+	const day = dayOf(world.now());
+	const done = async () => {
+		const state = structuredClone(await world.load() ?? NEW_STATE);
+		return { state, names: state.watched?.day === day ?
+		    state.watched.names : [] };
+	};
+	try {
+		const { names } = await done();
+		const due = (world.examples ?? EXAMPLES).filter((e) => e.ours ||
+		    !names.includes(e.name));
+		if (due.length === 0)
+			return;
+		const found = await lookAll(world.dns, world.store, day, due,
+		    world.log);
+		// Reports may have come meanwhile.
+		const { state, names: before } = await done();
+		state.watched = { day, names: [...new Set([...before, ...found])] };
+		// The day's file may have been written already.
+		state.unwritten = [...new Set([...state.unwritten ?? [], day])];
+		await world.save(state);
+	} catch (e) {
+		world.error("could not look up the domains that we watch",
+		    { why: String(e) });
+	}
 }
 
 // After the day's run, look up again whatever was seen today and has no proof

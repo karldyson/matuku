@@ -30,7 +30,8 @@ import { REGISTRIES, TLD_LIST, type Which } from "../src/iana.ts";
 import type { Offers } from "../src/offers.ts";
 import { parseReport, type Report, type Source } from "../src/report.ts";
 import type { Reporter } from "../src/reporters.ts";
-import type { Wanted } from "../src/proof.ts";
+import type { Example } from "../src/examples.ts";
+import type { Look, Wanted } from "../src/proof.ts";
 import type { Transfer } from "../src/transfers.ts";
 import { hashOf } from "../src/reporters.ts";
 import { hour, minute, receive, type State, type World } from "../src/run.ts";
@@ -108,6 +109,9 @@ export class Fake {
 	// Until when that memory is kept.
 	stays = 0;
 	overdue: Wanted[] = [];
+	examples: Example[] = [];
+	looks: { day: string; name: string; look: Look | string }[] = [];
+	dns: World["dns"] | undefined;
 	running = false;
 	stops = 0;
 	// Whether stopping it fails, and leaves it running.
@@ -162,6 +166,10 @@ export class Fake {
 				},
 				proven: async () => new Map(),
 				proofs: async () => {},
+				looked: async (day, name, look) => {
+					this.works();
+					this.looks.push({ day, name, look });
+				},
 				overdue: async () => {
 					this.works();
 					return this.overdue;
@@ -173,7 +181,8 @@ export class Fake {
 			},
 			// No report here has a name to look up; test/proof.test.ts
 			// has those.
-			dns: undefined as unknown as World["dns"],
+			dns: this.dns as World["dns"],
+			examples: this.examples,
 			wake: async (after) => {
 				this.alarm = this.time + after;
 			},
@@ -300,6 +309,10 @@ export class MemoryBucket {
 
 	async put(key: string, body: string): Promise<void> {
 		this.objects.set(key, body);
+	}
+
+	async head(key: string): Promise<object | null> {
+		return this.objects.has(key) ? {} : null;
 	}
 
 	async get(key: string): Promise<{ text(): Promise<string> } | null> {

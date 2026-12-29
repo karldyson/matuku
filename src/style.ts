@@ -220,6 +220,10 @@ nav p { padding: 0 8px; font-variant-numeric: tabular-nums }
   white-space: nowrap; forced-color-adjust: none }
 .dots i, .key i { width: 14px; height: 14px; border-radius: 50%;
   background: var(--navy) }
+.dots em, .key em { display: inline-block; vertical-align: middle; width: 12px;
+  height: 12px; overflow: hidden; text-indent: 100vw; white-space: nowrap;
+  transform: rotate(45deg); background: var(--navy); forced-color-adjust: none }
+.dots .denied em { background: #c47a12 }
 .dash, .dots b, .key b { width: 8px; height: 2px; background: var(--rule) }
 .dots u, .dots s, .key u, .key s, .chips u { display: inline-block;
   position: relative; vertical-align: middle; width: 20px; height: 20px;
@@ -231,6 +235,8 @@ nav p { padding: 0 8px; font-variant-numeric: tabular-nums }
 .dots s, .key s { border-color: var(--rule);
   background: linear-gradient(135deg, #fff 45%, var(--rule) 45% 55%, #fff 55%) }
 .dots s i, .key s i { inset: 4px; width: 8px; height: 8px }
+.dots u em, .dots s em { position: absolute; inset: 4px; width: 8px;
+  height: 8px }
 .gap { width: 100%; height: 14px; border-radius: 3px;
   background: repeating-linear-gradient(135deg, #c9d3da 0 2px,
     transparent 2px 6px) }
@@ -238,6 +244,23 @@ nav p { padding: 0 8px; font-variant-numeric: tabular-nums }
   font-size: 14px; color: var(--dim) }
 .key span { display: flex; align-items: center; gap: 6px }
 .key .gap { width: 28px }
+.lines small { display: block; font-size: 14px; font-weight: 400;
+  color: var(--dim) }
+.ours { margin-left: 4px; padding: 1px 8px; border-radius: 10px;
+  background: #eff4e8; font-size: 13px; font-weight: 400 }
+.watch { table-layout: fixed }
+.watch th:first-child { width: 38%; overflow-wrap: anywhere }
+.watch thead th span:last-child:not(:first-child) { float: right }
+.watch td, .watch thead th:last-child { padding-right: 0 }
+.watch svg { display: block }
+.watch line { stroke: var(--line); stroke-width: 2 }
+.watch text { font-size: 13px; font-weight: 600; text-anchor: middle;
+  fill: var(--ink); pointer-events: none }
+.watch rect { forced-color-adjust: none }
+.watch a:hover rect, .watch a:focus rect { opacity: 0.8 }
+.pq18 { fill: var(--navy) } .pq19 { fill: #5f7a3d } .usual { fill: #a3c1d6 }
+rect.no { fill: #eec27a }
+.watch .on-pq18, .watch .on-pq19 { fill: #fff }
 .folds { border-top: 1px solid var(--line) }
 details { border-bottom: 1px solid var(--line) }
 summary { cursor: pointer; padding: 12px 0; font-weight: 600 }
@@ -265,6 +288,11 @@ footer p { margin-top: 12px; max-width: 76ch }
     justify-content: center; gap: 0 }
   .alg span { font-size: 13px; line-height: 1.2 }
   .brief { display: inline }
+  table.watch, .watch tbody, .watch tr, .watch thead, .watch th, .watch td {
+    display: block }
+  .watch th:first-child { width: auto }
+  .watch thead th:first-child { display: none }
+  .watch tbody th { padding-bottom: 0; border-bottom: 0 }
   .dots .name { width: 112px }
   .zones .name { width: 128px }
   .dots col { width: 40px }

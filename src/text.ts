@@ -24,14 +24,15 @@
  */
 
 import { key, type Data, type Pair, type ProofRow, type Sighting, type Tld,
-    type Value } from "./data.ts";
+    type Value, type Watched } from "./data.ts";
 import type { Stored } from "./site.ts";
 import { headed } from "./statements.ts";
 import { lastList, partName, problemName, summary, type Status } from "./status.ts";
 import { atTime, CONTACT, CONTRIBUTE, count, DRAFT, fromWhom, invitation, inWords, kindOf,
     KINDS, levels, LICENCE, many, METHOD, noData, isSum, offerOf, offerWords, pairName, pairPath, PRIVATE_USE,
     proofIn, proofPath, readTlds, state, ruling, said, seenWords, unmarked,
-    SITE, speakOf, tally, whereSaid, whereSeen, why, zoneName, zonePath } from "./words.ts";
+    SITE, speakOf, tally, seenInWords, WATCHED_PATH, WATCHED_TERMS,
+    watchedProof, watchedProofIn, wayIn, whereSaid, whereSeen, why, zoneName, zonePath } from "./words.ts";
 
 // Columns lined up, the first to the left and the others too, with no
 // blanks at the ends of lines.
@@ -123,14 +124,36 @@ function statements(data: Data): string {
 	    wrap(`Our translation: ${s.translation}`)) + "\n").join("");
 }
 
+// The domains that we watch, with a line for each time that each had a pair.
+const spans = (data: Data): string => table([["DOMAIN", "ALG", "NAME", "DIGEST",
+    "NAME", "FIRST", "LAST", "PROOF"], ...data.watched.flatMap((w) =>
+    w.spans.map((s) => [w.name, ...names(data, s), s.first, s.last,
+	`${SITE}${watchedProof(w.name, s)}.txt`]))]);
+
+export function domains(data: Data): string {
+	const { watched } = data;
+	return `Domains we watch\n${SITE}${WATCHED_PATH}\n\n` +
+	    (watched.length === 0 ? "There are none yet.\n" :
+	    wrap("Each is looked up in the DNS every day.") + "\n" +
+	    watched.map((w) => `${w.name}${w.ours ? " (ours)" : ""}\n` +
+		`  ${wayIn(w)}\n  ${w.lastLooked === null ? "Not looked up yet." :
+		    `Looked up from ${w.firstLooked} to ${w.lastLooked}.`}\n` +
+		(w.source === undefined ? "" : `  ${w.source}\n`)).join("") +
+	    `\n${spans(data)}\n${wrap(WATCHED_TERMS)}`);
+}
+
 export function oneTld(data: Data, t: Tld, proofs: ProofRow[]): string {
 	const proved = new Map(proofs.map((p) => [`${p.tld} ${key(p)}`, p]));
 	const offer = offerOf(t);
 	// Which zone each line is about, if it could be more than one.
 	const summed = isSum(data);
 	const zone = (name: string) => summed ? [name] : [];
+	const watched = data.watched.filter((w) => w.spans.length > 0);
 	return `${zoneName(t.tld)}\n${SITE}${zonePath(t.tld)}\n\n` +
 	    wrap(state(data).join(" ")) + "\n" +
+	    (watched.length === 0 ? "" : `Seen in domains that we watch\n\n${
+		wrap(seenInWords(t.tld, watched.length))}\n${spans(data)}\n${
+		wrap(WATCHED_TERMS)}\n`) +
 	    statements(data) +
 	    (noData(t) ? invitation(t.tld).map((p) => `${wrap(p)}\n`).join("") +
 		`How to contribute: ${SITE}/contribute.txt\n${CONTACT}\n\n` : "") +
@@ -139,7 +162,8 @@ export function oneTld(data: Data, t: Tld, proofs: ProofRow[]): string {
 		"DELEGATIONS", "SIGNED"], ...data.zones.map((z) => [z.tld,
 		z.lastRead ?? "never", String(z.delegations ?? "-"),
 		String(z.signed ?? "-")])]) + "\n") +
-	    (data.byZone.length === 0 ? "Nothing observed.\n" :
+	    (data.byZone.length === 0 ? (watched.length > 0 ? "" :
+		"Nothing observed.\n") :
 	    table([[...zone("ZONE"), "ALG", "NAME", "DIGEST", "NAME", "DELEGATIONS", "FIRST",
 		"LAST", "PROOF", "PROPOSED"], ...data.byZone.map((s) => {
 		const p = proved.get(`${s.tld} ${key(s)}`);
@@ -147,7 +171,8 @@ export function oneTld(data: Data, t: Tld, proofs: ProofRow[]): string {
 		    p === undefined ? "-" :
 		    new Date(p.lastAt).toISOString().slice(0, 10),
 		    verdict(data, s)];
-	    })])) + `\nProofs: ${SITE}${proofPath(summed ? "ZONE" : t.tld, "ALG-DIGEST")}.txt\n` +
+	    })])) + (data.byZone.length === 0 && watched.length > 0 ? "" :
+	    `\nProofs: ${SITE}${proofPath(summed ? "ZONE" : t.tld, "ALG-DIGEST")}.txt\n`) +
 	    TERMS_LINE;
 }
 
@@ -183,6 +208,9 @@ export function onePair(data: Data, p: Pair, proofs: Map<string, ProofRow>):
 	    (seen.length === 0 ? "" : table([["ZONE", "DELEGATIONS", "FIRST",
 		"LAST", "PROOF"], ...seen.map((s) => {
 		const proof = proofs.get(s.tld);
+		if (s.watched)
+			return [s.tld, "watched", s.first, s.last,
+			    `${SITE}${watchedProofIn(data, p, s.tld)}.txt`];
 		return [s.tld, count(s.delegations), s.first, s.last,
 		    proof === undefined ? "-" :
 		    `${SITE}${proofPath(s.tld, key(p))}.txt`];
@@ -190,16 +218,17 @@ export function onePair(data: Data, p: Pair, proofs: Map<string, ProofRow>):
 }
 
 export function proof(data: Data, tld: string, p: Pair, first: Stored,
-    latest: Stored): string {
+    latest: Stored, watched = false): string {
 	const { registries } = data;
 	const shown = (s: Stored, title: string) => `${title}: ${atTime(s.at)}\n` +
-	    `From: ${fromWhom(s.server, tld)}\nVerdict: ${s.verdict}\n\n` +
+	    `From: ${fromWhom(s.server, s.zone)}\nVerdict: ${s.verdict}\n\n` +
 	    `${s.records.join("\n")}\n\n`;
-	return `${zoneName(tld)}: ${pairName(registries.value("algorithms", p.algorithm),
+	return `${watched ? tld : zoneName(tld)}: ${pairName(registries.value("algorithms", p.algorithm),
 	    registries.value("digests", p.digestType))}\n\n${
 	    wrap(latest.notice)}\n${shown(latest, "Latest proof")}${
 	    first.at === latest.at ? "" : shown(first, "First proof")
-	    }Every answer: ${SITE}${proofPath(tld, key(p))}/latest.json\n`;
+	    }Every answer: ${SITE}${
+	    watched ? watchedProof(tld, p) : proofPath(tld, key(p))}/latest.json\n`;
 }
 
 export function contribute(): string {
@@ -260,6 +289,19 @@ export function frontJson(data: Data): unknown {
 	    statements: data.statements };
 }
 
+const watchedJson = (w: Watched) => ({ name: w.name, zone: w.zone,
+    how: w.how, ours: w.ours ?? false, source: w.source ?? null,
+    firstLooked: w.firstLooked, lastLooked: w.lastLooked,
+    pairs: w.spans.map((s) => ({ algorithm: s.algorithm,
+	digestType: s.digestType, first: s.first, last: s.last,
+	proof: { latest: new Date(s.provedAt).toISOString(), verdict: s.verdict,
+	    url: `${SITE}${watchedProof(w.name, s)}/latest.json` } })) });
+
+export const domainsJson = (data: Data): unknown => ({ source: SITE,
+    terms: WATCHED_TERMS, domains: data.watched.map(watchedJson) });
+
+const watchedUrl = (path: string | undefined) => path === undefined ? null :
+    { url: `${SITE}${path}/latest.json` };
 const proofJson = (p: ProofRow | undefined) =>
     p === undefined ? null : { first: new Date(p.firstAt).toISOString(),
 	latest: new Date(p.lastAt).toISOString(), verdict: p.lastVerdict,
@@ -268,6 +310,8 @@ const proofJson = (p: ProofRow | undefined) =>
 export function oneTldJson(data: Data, t: Tld, proofs: ProofRow[]): unknown {
 	const summed = isSum(data);
 	return { ...about, ...t, offer: offerOf(t), statements: data.statements,
+	    ...(data.watched.length === 0 ? {} : { watched: { terms: WATCHED_TERMS,
+		domains: data.watched.map(watchedJson) } }),
 	    ...(data.zones.length < 2 ? {} : { zones: data.zones.map((z) => ({
 		zone: z.tld, source: z.source, lastRead: z.lastRead,
 		delegations: z.delegations, signed: z.signed,
@@ -279,7 +323,8 @@ export function oneTldJson(data: Data, t: Tld, proofs: ProofRow[]): unknown {
 		return { ...rest,
 		    proposed: data.registries.denies(s).length === 0 ? "accept" :
 			"deny",
-		    proof: proofJson(p) };
+		    proof: s.watched ? watchedUrl(watchedProofIn(data, s)) :
+			proofJson(p) };
 	}) };
 }
 
@@ -291,7 +336,9 @@ export function onePairJson(data: Data, p: Pair,
 	    proposed: data.registries.denies(p).length === 0 ? "accept" : "deny",
 	    seen: whereSeen(data, p).map((s) => ({ tld: s.tld, first: s.first,
 		last: s.last, delegations: s.delegations,
-		proof: proofJson(proofs.get(s.tld)) })) };
+		...(s.watched ? { watched: true } : {}),
+		proof: s.watched ? watchedUrl(watchedProofIn(data, p, s.tld)) :
+		    proofJson(proofs.get(s.tld)) })) };
 }
 
 export function oneValueJson(data: Data, v: Value): unknown {

@@ -27,7 +27,8 @@
 import { RESOLVER } from "./proof.ts";
 import { ROOT, TRANSFERS, type Transfer } from "./transfers.ts";
 import { key, tldOf, type Data, type Pair, type ProofRow, type Sighting,
-    type Tld, type Value } from "./data.ts";
+    type Tld, type Value, type Watched } from "./data.ts";
+import { WAYS } from "./examples.ts";
 import type { Reason, Which } from "./iana.ts";
 import type { Stand, Statement } from "./statements.ts";
 
@@ -133,13 +134,14 @@ const RAW = "https://raw.githubusercontent.com/strandkip/matuku/main/" +
     "container/ds-report.py";
 export type Part = string | { code: string };
 export const CONTRIBUTE: { title: string; parts: Part[] }[] = [
-	{ title: "Three ways", parts: [
+	{ title: "Four ways", parts: [
 	    "If you run a TLD, you can help us to show which DS algorithms and " +
 	    "digest types it takes. Give us its zone through CZDS, or by a zone " +
 	    "transfer, or count it yourself and send us the totals. The first two " +
 	    "are best, since we can then prove what we show from the DNS. " +
 	    "However we get it, we keep only totals and, for each pair of " +
-	    "algorithm and digest type, one domain that proves it."] },
+	    "algorithm and digest type, one domain that proves it. The fourth way " +
+	    "is for anyone with a domain."] },
 	{ title: "1. CZDS", parts: [
 	    "If your zone is in ICANN\u2019s Centralized Zone Data Service, " +
 	    "https://czds.icann.org, please approve our request for it. If you " +
@@ -193,6 +195,20 @@ export const CONTRIBUTE: { title: string; parts: Part[] }[] = [
 		"--send token\ndone" },
 	    "Each of them has a page here, and the TLD\u2019s own page adds them " +
 	    "up."] },
+	{ title: "4. Show us a domain", parts: [
+	    "Do you have a domain whose DS record has an algorithm or a digest " +
+	    "type that is rare in its TLD? Please send us a pull request that " +
+	    "adds it to the list that we look up every day, " +
+	    `${SOURCE}/blob/main/examples.json:`,
+	    { code: "{\n  \"name\": \"interesting.example\",\n" +
+		"  \"zone\": \"example\",\n  \"how\": \"registrar\",\n" +
+		"  \"source\": \"https://interesting.example/about\"\n}" },
+	    "`zone` is the TLD, or the registry\u2019s zone below it that has your " +
+	    "DS record. `how` is how the record got there: `registrar`, `cds`, " +
+	    "`cdnskey` or `unknown`. `source` is a public page that mentions the " +
+	    "domain, and the pull request itself will do.",
+	    "The list and this site are public, so please add only domains of " +
+	    "your own. If you would rather not use GitHub, write to us."] },
 ];
 
 // The same without the marks, for plain text.
@@ -305,6 +321,31 @@ export const offerWords = (x: Transfer): string =>
     "We read it by a zone transfer, which " + x.by + " offers" +
     (x.licence === undefined ? "" : `, under ${x.licence}`) + ".";
 
+// A domain that we watch: how its DS records got in, and whose it is.
+export const wayIn = (w: Watched): string => `${zoneName(w.zone)}. ${
+    WAYS[w.how]}.`;
+export const WATCHED_PATH = "/ds/domains";
+export const watchedProof = (name: string, p: Pair): string =>
+    `/ds/domain/${name}/${key(p)}`;
+
+// The proof of a pair that only domains that we watch have shown: the newest.
+export const watchedProofIn = (data: Data, p: Pair, zone?: string):
+    string | undefined => data.watched
+	.filter((w) => zone === undefined || w.zone === zone)
+	.flatMap((w) => w.spans.filter((s) => key(s) === key(p))
+	    .map((s) => ({ at: s.provedAt, path: watchedProof(w.name, s) })))
+	.sort((a, b) => b.at - a.at)[0]?.path;
+
+export const WATCHED_WORDS = "Each is looked up in the DNS every day. A bar is " +
+    "a pair of algorithm and digest type that was there, and a bare line is a " +
+    "time with no DS record.";
+export const WATCHED_TERMS = "Names of domains here may not be used for " +
+    "marketing.";
+export const seenInWords = (zone: string, n: number): string =>
+    `We look ${n === 1 ? "this domain" : "these domains"} up in the DNS each ` +
+    `day. ${n === 1 ? "It shows" : "They show"} what ${zoneName(zone)} has ` +
+    "published, and nothing about how common it is.";
+
 // What to call a zone, and where its page and its proofs are.
 export const isBelow = (zone: string): boolean => tldOf(zone) !== zone;
 export const zoneName = (zone: string): string => zone === ROOT ?
@@ -317,7 +358,7 @@ export const pairPath = (p: Pair): string =>
 // The zones in which a pair is seen, those with most of it first. The root zone is there if
 // it has it, and is not a TLD.
 export const whereSeen = (data: Data, p: Pair): Sighting[] =>
-    [...data.root?.sightings ?? [], ...data.byZone]
+    [...data.root?.sightings ?? [], ...data.byZone, ...data.seenInWatched]
 	.filter((s) => s.algorithm === p.algorithm &&
 	    s.digestType === p.digestType)
 	.sort((a, b) => b.delegations - a.delegations ||
@@ -412,6 +453,14 @@ export const SOURCES: Passage = ["Where the data comes from",
     "of its zones that we have read added up, and its page shows them one by " +
     "one."];
 
+export const WATCHED: Passage = ["Domains that we watch",
+    "We look up a few domains by name each day, chosen by hand because their " +
+    "owners made them public for this or agreed. It is the same proof as for " +
+    "any other pair, and a pair that it shows counts as seen in the TLD. It " +
+    "adds nothing to the number of domains, or of TLDs whose zones we have " +
+    "read, and what it does not show stays as it was. We choose domains that " +
+    "are unusual, so they say nothing of what is common."];
+
 export const STATED: Passage = ["What a registry says",
     "Some registries say which algorithms and digest types they accept, in " +
     "their documentation or in public messages. We show that apart from what " +
@@ -439,5 +488,5 @@ export const TERMS: Passage = ["Terms",
     "tldparams.org. The proofs are not, since they name domains: they may " +
     "not be used for marketing or solicitation."];
 
-export const METHOD: Passage[] = [SEEN, STATED, RULES, SOURCES, PROOFS,
+export const METHOD: Passage[] = [SEEN, WATCHED, STATED, RULES, SOURCES, PROOFS,
     TERMS];
