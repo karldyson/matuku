@@ -45,8 +45,8 @@ export interface Example {
 	// In lower case, with no final dot.
 	domain: string;
 	how: keyof typeof WAYS;
-	// Anything else that is worth knowing, in the owner's words. The site does
-	// not show them, for now (Joe, 30 December 2026).
+	// Anything else that is worth knowing, in the owner's words. Only the
+	// site's JSON has them, for now (Joe, 30 December 2026).
 	notes?: string;
 	// Whose it is, if they asked for it to be here. The list is public, but the
 	// site never shows the address, and shows the name only if credit is true
@@ -62,6 +62,9 @@ export const EXAMPLES = list as Example[];
 
 const NAME = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
+const unknown = (o: object, known: string[]): string[] =>
+    Object.keys(o).filter((k) => !known.includes(k));
+
 // Why an entry is not one that we can use, or null. The tests hold the list to
 // it.
 export function wrongExample(e: Example, below = KNOWN_BELOW): string | null {
@@ -74,6 +77,11 @@ export function wrongExample(e: Example, below = KNOWN_BELOW): string | null {
 	if (e.notes !== undefined &&
 	    (typeof e.notes !== "string" || e.notes.trim() === ""))
 		return "its notes say nothing";
+	// Most likely the notes, put in the wrong place.
+	const odd = [...unknown(e, ["domain", "how", "notes", "owner", "source",
+	    "ours"]), ...unknown(e.owner ?? {}, ["name", "email", "credit"])];
+	if (odd.length > 0)
+		return `it has a key that does not belong there: ${odd[0]}`;
 	if (e.owner !== undefined && !/^\S+( \S+)*$/.test(e.owner.name))
 		return "its owner has no name, or one with odd spaces";
 	if (e.owner?.email !== undefined && !/^[^\s@]+@[^\s@]+$/.test(e.owner.email))

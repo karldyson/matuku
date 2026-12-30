@@ -201,18 +201,19 @@ export const CONTRIBUTE: { title: string; parts: Part[] }[] = [
 	    "adds it to the list that we look up every day, " +
 	    `${SOURCE}/blob/main/examples.json:`,
 	    { code: "{\n  \"domain\": \"interesting.example\",\n" +
-		"  \"how\": \"registrar\",\n" +
+		"  \"how\": \"other\",\n" +
+		"  \"notes\": \"Optional: how it got there, or anything else\",\n" +
 		"  \"owner\": {\n    \"name\": \"Your Name\",\n" +
 		"    \"email\": \"you@interesting.example\",\n" +
 		"    \"credit\": false\n  }\n}" },
 	    "`how` is how your DS record got into the registry\u2019s zone: " +
-	    "`registrar`, `cds`, `cdnskey`, `other` or `unknown`. You can add " +
-	    "`notes` too, in your own words, such as how it got there if it was " +
-	    "in some other way.",
+	    "`registrar`, `cds`, `cdnskey`, `other` or `unknown`. `notes` are in " +
+	    "your own words, such as how it got there if it was in some other " +
+	    "way. This site has them in its JSON only.",
 	    "Set `credit` to true if you want us to thank you by name here. If " +
-	    "not, this site shows neither your name nor your address. It does " +
-	    "not show your notes either. But **anyone can read the list on " +
-	    "GitHub**, so leave out `email` if you would rather.",
+	    "not, this site shows neither your name nor your address, but " +
+	    "**anyone can read the list on GitHub**, so leave out `email` if " +
+	    "you would rather.",
 	    "Please add only domains of your own. If you would rather not use " +
 	    "GitHub, write to us."] },
 ];

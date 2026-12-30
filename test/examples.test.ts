@@ -61,6 +61,8 @@ test("every domain in the list is one that we can use", () => {
 	    [{ how: "toString" }, /how it got in/],
 	    [{ notes: " " }, /say nothing/],
 	    [{ notes: ["a"] }, /say nothing/],
+	    [{ owner: { name: "A", notes: "By post" } }, /belong there: notes/],
+	    [{ name: "one.example" }, /belong there: name/],
 	    [{ source: undefined }, /made public/],
 	    [{ owner: { name: " " } }, /no name/],
 	    [{ owner: { name: "A B " } }, /odd spaces/],
@@ -362,7 +364,8 @@ test("the TLD's page names the domain, how it got in and its proof",
 		assert.equal((await ask(`/ds/domain/${path}`)).status, 404, path);
 });
 
-test("an owner is named only if they want it, their address and notes never",
+test("an owner is named only if they want it, their address never, " +
+    "and notes are in the JSON alone",
     async () => {
 	const PATHS = ["/ds/domains", "/ds/tld/example", "/ds/pair/18-2", "/ds",
 	    "/status"].flatMap((p) => [p === "/ds" ? "/" : p, `${p}.txt`,
@@ -378,14 +381,18 @@ test("an owner is named only if they want it, their address and notes never",
 			const r = await ask(path);
 			assert.equal(r.status, 200, path);
 			const page = await r.text();
-			assert.doesNotMatch(page, /who@|"owner"|By post|"notes"/, path);
+			assert.doesNotMatch(page, /who@|"owner"/, path);
+			if (!["/ds.json", "/ds/domains.json",
+			    "/ds/tld/example.json"].includes(path))
+				assert.doesNotMatch(page, /By post|"notes"/, path);
 			if (!credit)
 				assert.doesNotMatch(page, /Some/, path);
 		}
 		const { domains } = JSON.parse(await get("/ds/domains.json"));
 		const { watched } = JSON.parse(await get("/ds/tld/example.json"));
 		for (const d of [domains[0], watched.domains[0]])
-			assert.equal(d.credit, credit ? "Some <One>" : null);
+			assert.deepEqual([d.credit, d.notes],
+			    [credit ? "Some <One>" : null, "By post"]);
 		if (credit) {
 			assert.match(await get("/ds/domains"),
 			    /Thanks to Some &#60;One&#62;\.<\/small>/);
@@ -407,6 +414,7 @@ test("every page leads to the domains, and the JSON of everything has them",
 	const all = JSON.parse(await get("/ds.json"));
 	const { domains, terms } = JSON.parse(await get("/ds/domains.json"));
 	assert.equal(domains.length, 2);
+	assert.equal(domains[0].notes, null);
 	assert.deepEqual(all.watched, { terms, domains });
 	for (const form of ["", ".txt", ".json"])
 		assert.equal((await ask(`/domains${form}`)).headers.get("Location"),

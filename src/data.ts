@@ -74,7 +74,7 @@ export interface Span extends Pair {
 	verdict: string;
 }
 
-export interface Watched extends Omit<Example, "owner" | "notes"> {
+export interface Watched extends Omit<Example, "owner"> {
 	// Its owner's name, if they want the credit. Nothing else of theirs gets here.
 	credit: string | null;
 	// The registry's zone that it is in.
@@ -387,7 +387,7 @@ const watchedQueries = (db: D1Database): D1PreparedStatement[] => [
 function watchedFrom(examples: Example[],
     looks: (Omit<Watched, keyof Example | "spans" | "credit" | "zone"> & { name: string })[],
     spans: (Span & { name: string })[], below = KNOWN_BELOW): Watched[] {
-	return examples.map(({ owner, notes: _notes, ...e }) => {
+	return examples.map(({ owner, ...e }) => {
 		const { name: _, ...look } = looks.find((l) => l.name === e.domain) ??
 		    { name: "", firstLooked: null, lastLooked: null,
 		    lastTried: null, why: null };

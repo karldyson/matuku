@@ -291,7 +291,7 @@ export function frontJson(data: Data): unknown {
 
 const watchedJson = (w: Watched) => ({ domain: w.domain, zone: w.zone,
     how: w.how, ours: w.ours ?? false, source: w.source ?? null,
-    credit: w.credit,
+    notes: w.notes ?? null, credit: w.credit,
     firstLooked: w.firstLooked, lastLooked: w.lastLooked,
     pairs: w.spans.map((s) => ({ algorithm: s.algorithm,
 	digestType: s.digestType, first: s.first, last: s.last,

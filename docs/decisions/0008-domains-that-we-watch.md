@@ -21,7 +21,7 @@ place of a source.
   Never one that we found by reading a zone.
 - **`notes` are free text**, and may be left out. There are more ways in than
   we can name, so `other` and a note cover the rest (Joe, 30 December 2026).
-  The list keeps the notes, and the site does not show them for now.
+  The site has them in its JSON, and does not show them for now.
 - **The site never shows an owner's e-mail address**, and shows the name only
   with `credit`. The list itself is public, and `/contribute` says so. An
   address is in it only if its owner wants it there, as Joe does (Joe,
