@@ -166,7 +166,9 @@ than the evidence shows.
 - Put no domain in `examples.json` whose owner has not made it public for this
   or agreed, and nothing there that came by private e-mail (Joe, 29 December
   2026). Tests use made-up names. An `owner` in it stops at `watchedFrom()` in
-  `src/data.ts`: only the name, and only with `credit`, goes any further.
+  `src/data.ts`: only the name, and only with `credit`, goes any further. Its
+  `notes` stop there too: the site does not show them, for now (Joe, 30
+  December 2026).
 - The Container's run is over when it stops by itself, not when every zone has
   been reported on: a zone with two servers may be reported on twice.
 - `/status` works out what is broken from what was last read, each time it is
