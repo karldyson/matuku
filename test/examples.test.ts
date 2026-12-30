@@ -49,6 +49,7 @@ test("every domain in the list is one that we can use", () => {
 	assert.equal(wrongExample(OURS), null);
 	assert.equal(wrongExample({ ...ONE, source: undefined,
 	    owner: { name: "A" } }), null);
+	assert.equal(wrongExample({ ...ONE, how: "other", notes: "By post." }), null);
 	const below = ["com.example"];
 	const c = { ...ONE, domain: "a.com.example" };
 	assert.equal(wrongExample(c, below), null);
