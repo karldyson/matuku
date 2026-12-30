@@ -206,10 +206,13 @@ export const CONTRIBUTE: { title: string; parts: Part[] }[] = [
 		"    \"email\": \"you@interesting.example\",\n" +
 		"    \"credit\": false\n  }\n}" },
 	    "`how` is how your DS record got into the registry\u2019s zone: " +
-	    "`registrar`, `cds`, `cdnskey` or `unknown`. Set `credit` to true if you want us to thank " +
-	    "you by name here. If not, this site shows neither your name nor your " +
-	    "address, but **anyone can read the list on GitHub**, so leave out " +
-	    "`email` if you would rather.",
+	    "`registrar`, `cds`, `cdnskey`, `other` or `unknown`. You can add " +
+	    "`notes` too, in your own words, such as how it got there if it was " +
+	    "in some other way.",
+	    "Set `credit` to true if you want us to thank you by name here. If " +
+	    "not, this site shows neither your name nor your address. It does " +
+	    "not show your notes either. But **anyone can read the list on " +
+	    "GitHub**, so leave out `email` if you would rather.",
 	    "Please add only domains of your own. If you would rather not use " +
 	    "GitHub, write to us."] },
 ];

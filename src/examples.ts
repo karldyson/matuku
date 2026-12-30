@@ -36,6 +36,8 @@ export const WAYS = {
 	cds: "Through CDS",
 	// The registry then makes the DS record.
 	cdnskey: "Through CDNSKEY, so the registry chose the digest type",
+	// The entry's notes can say what it was.
+	other: "In some other way",
 	unknown: "We do not know how it got in",
 } as const;
 
@@ -43,6 +45,9 @@ export interface Example {
 	// In lower case, with no final dot.
 	domain: string;
 	how: keyof typeof WAYS;
+	// Anything else that is worth knowing, in the owner's words. The site does
+	// not show them, for now (Joe, 30 December 2026).
+	notes?: string;
 	// Whose it is, if they asked for it to be here. The list is public, but the
 	// site never shows the address, and shows the name only if credit is true
 	// (Joe, 29 December 2026).
@@ -66,6 +71,9 @@ export function wrongExample(e: Example, below = KNOWN_BELOW): string | null {
 		return "it is a registry\u2019s own zone";
 	if (!Object.hasOwn(WAYS, e.how))
 		return "it does not say how it got in";
+	if (e.notes !== undefined &&
+	    (typeof e.notes !== "string" || e.notes.trim() === ""))
+		return "its notes say nothing";
 	if (e.owner !== undefined && !/^\S+( \S+)*$/.test(e.owner.name))
 		return "its owner has no name, or one with odd spaces";
 	if (e.owner?.email !== undefined && !/^[^\s@]+@[^\s@]+$/.test(e.owner.email))

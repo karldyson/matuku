@@ -58,6 +58,8 @@ test("every domain in the list is one that we can use", () => {
 	    [{ domain: "one.example." }, /not a domain name/],
 	    [{ domain: "com.example" }, /own zone/],
 	    [{ how: "toString" }, /how it got in/],
+	    [{ notes: " " }, /say nothing/],
+	    [{ notes: ["a"] }, /say nothing/],
 	    [{ source: undefined }, /made public/],
 	    [{ owner: { name: " " } }, /no name/],
 	    [{ owner: { name: "A B " } }, /odd spaces/],
@@ -359,7 +361,7 @@ test("the TLD's page names the domain, how it got in and its proof",
 		assert.equal((await ask(`/ds/domain/${path}`)).status, 404, path);
 });
 
-test("an owner is named only if they want it, and their address never",
+test("an owner is named only if they want it, their address and notes never",
     async () => {
 	const PATHS = ["/ds/domains", "/ds/tld/example", "/ds/pair/18-2", "/ds",
 	    "/status"].flatMap((p) => [p === "/ds" ? "/" : p, `${p}.txt`,
@@ -369,13 +371,13 @@ test("an owner is named only if they want it, and their address never",
 	for (const credit of [undefined, false, true]) {
 		const { look, ask, get } = await make([{ ...ONE, source: undefined,
 		    owner: { name: "Some <One>", email: "who@one.example",
-		    credit } }]);
+		    credit }, how: "other", notes: "By post" }]);
 		await look(27, "one.example", "18/2");
 		for (const path of PATHS) {
 			const r = await ask(path);
 			assert.equal(r.status, 200, path);
 			const page = await r.text();
-			assert.doesNotMatch(page, /who@|"owner"/, path);
+			assert.doesNotMatch(page, /who@|"owner"|By post|"notes"/, path);
 			if (!credit)
 				assert.doesNotMatch(page, /Some/, path);
 		}
@@ -386,7 +388,8 @@ test("an owner is named only if they want it, and their address never",
 		if (credit) {
 			assert.match(await get("/ds/domains"),
 			    /Thanks to Some &#60;One&#62;\.<\/small>/);
-			assert.match(await get("/ds/domains.txt"), /Thanks to Some <One>\./);
+			assert.match(await get("/ds/domains.txt"),
+			    /In some other way\. Thanks to Some <One>\./);
 		}
 	}
 });

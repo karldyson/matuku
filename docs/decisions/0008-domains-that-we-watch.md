@@ -10,15 +10,18 @@ we can read the zones that they are in, and record whatever DS records the
 registry has for each. The list is `examples.json`, and it is changed by
 pull request, which `/contribute` invites people to send for their own
 domains (Joe, 29 December 2026). An entry has the `domain`, `how` its DS
-records got there (`registrar`, `cds`, `cdnskey` or `unknown`), and either
-its `owner` or a `source`, a link to where the owner made it public. An
-owner is a `name`, an `email` if they like, and `credit`, which is true if
-they want to be thanked by name on the site. One of our own has `ours` in
+records got there (`registrar`, `cds`, `cdnskey`, `other` or `unknown`), and
+either its `owner` or a `source`, a link to where the owner made it public.
+An owner is a `name`, an `email` if they like, and `credit`, which is true
+if they want to be thanked by name on the site. One of our own has `ours` in
 place of a source.
 
 - **The list never says what we expect to find.** The DNS says that.
 - **Only names that are public for this purpose, or whose owner agrees.**
   Never one that we found by reading a zone.
+- **`notes` are free text**, and may be left out. There are more ways in than
+  we can name, so `other` and a note cover the rest (Joe, 30 December 2026).
+  The list keeps the notes, and the site does not show them for now.
 - **The site never shows an owner's e-mail address**, and shows the name only
   with `credit`. The list itself is public, and `/contribute` says so. An
   address is in it only if its owner wants it there, as Joe does (Joe,
