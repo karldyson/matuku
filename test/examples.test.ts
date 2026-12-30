@@ -414,6 +414,7 @@ test("every page leads to the domains, and the JSON of everything has them",
 	const all = JSON.parse(await get("/ds.json"));
 	const { domains, terms } = JSON.parse(await get("/ds/domains.json"));
 	assert.equal(domains.length, 2);
+	assert.equal(domains[0].notes, null);
 	assert.deepEqual(all.watched, { terms, domains });
 	for (const form of ["", ".txt", ".json"])
 		assert.equal((await ask(`/domains${form}`)).headers.get("Location"),
