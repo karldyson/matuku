@@ -202,14 +202,14 @@ export const CONTRIBUTE: { title: string; parts: Part[] }[] = [
 	    `${SOURCE}/blob/main/examples.json:`,
 	    { code: "{\n  \"domain\": \"interesting.example\",\n" +
 		"  \"how\": \"other\",\n" +
-		"  \"notes\": \"The registry added it by hand\",\n" +
+		"  \"notes\": \"Optional: how it got there, or anything else\",\n" +
 		"  \"owner\": {\n    \"name\": \"Your Name\",\n" +
 		"    \"email\": \"you@interesting.example\",\n" +
 		"    \"credit\": false\n  }\n}" },
 	    "`how` is how your DS record got into the registry\u2019s zone: " +
 	    "`registrar`, `cds`, `cdnskey`, `other` or `unknown`. `notes` are in " +
 	    "your own words, such as how it got there if it was in some other " +
-	    "way. You can leave them out. This site has them in its JSON only.",
+	    "way. This site has them in its JSON only.",
 	    "Set `credit` to true if you want us to thank you by name here. If " +
 	    "not, this site shows neither your name nor your address, but " +
 	    "**anyone can read the list on GitHub**, so leave out `email` if " +
